@@ -1,17 +1,23 @@
 // Compares the schema of two databases: what the migrations created and who may
 // use it. Reads catalogs only; never writes.
 //
-//   node --env-file=.env.local --env-file=.env.hosted scripts/schema-check.ts
+//   node --env-file=.env.local scripts/schema-check.ts --linked
 //
-// SUPABASE_DB_URL is the reference (local); HOSTED_DB_URL is checked against it.
+// SUPABASE_DB_URL is the reference (local). With --linked the checked side is the
+// linked hosted project, read through the Supabase CLI's own login, so no database
+// password is needed. Without it, HOSTED_DB_URL is checked.
 // Each role is compared with the same role on the other side. The roles are meant
 // to differ from each other: authenticated has some privileges, while anon and
 // PUBLIC must have none, and that is checked on BOTH databases, so a mistake they
 // share is still reported. Exits 1 on any difference or forbidden privilege.
+import { execSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import pg from 'pg'
 
 const OURS = `('public', 'ledger_private')`
-const ROLES = `(values ('anon'), ('public'), ('authenticated')) r (role)`
+const ROLES = `(values ('anon'), ('public'), ('authenticated'), ('service_role')) r (role)`
 // Privilege facts are written "<kind>: <role> <the rest>".
 const FORBIDDEN = /privilege: (anon|public) /
 
@@ -91,20 +97,43 @@ const QUERIES: Record<string, string> = {
              from storage.buckets`,
 }
 
+// All queries as one statement, so both ways of connecting run the same text. The
+// empty search_path makes names print schema-qualified the same way on both sides.
+const SQL =
+  `set search_path = '';\n` +
+  Object.entries(QUERIES)
+    .map(([kind, sql]) => `select '${kind}' as kind, q.fact::text as fact from (${sql}) q (fact)`)
+    .join('\nunion all\n')
+
+type Row = { kind: string; fact: string }
+const toFacts = (rows: Row[]) =>
+  new Set(rows.map((r) => `${r.kind}: ${r.fact.replace(/\r/g, '')}`))
+
 async function facts(url: string): Promise<Set<string>> {
   const client = new pg.Client({ connectionString: url })
   await client.connect()
   try {
-    // So that names are printed schema-qualified the same way on both sides.
-    await client.query(`set search_path = ''`)
-    const found = new Set<string>()
-    for (const [kind, sql] of Object.entries(QUERIES)) {
-      const { rows } = await client.query({ text: sql, rowMode: 'array' })
-      for (const [text] of rows) found.add(`${kind}: ${String(text).replace(/\r/g, '')}`)
-    }
-    return found
+    // Several statements give several results; the last is the one wanted.
+    const result = (await client.query(SQL)) as unknown as { rows: Row[] }[]
+    return toFacts(result.at(-1)!.rows)
   } finally {
     await client.end()
+  }
+}
+
+function linkedFacts(): Set<string> {
+  const folder = mkdtempSync(join(tmpdir(), 'schema-check-'))
+  try {
+    const file = join(folder, 'facts.sql')
+    writeFileSync(file, SQL)
+    const output = execSync(`npx supabase db query --linked -o json -f "${file}"`, {
+      encoding: 'utf8',
+      maxBuffer: 20 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return toFacts((JSON.parse(output.slice(output.indexOf('{'))) as { rows: Row[] }).rows)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
   }
 }
 
@@ -114,10 +143,10 @@ function env(name: string): string {
   return value
 }
 
-const [reference, checked] = await Promise.all([
-  facts(env('SUPABASE_DB_URL')),
-  facts(env('HOSTED_DB_URL')),
-])
+const reference = await facts(env('SUPABASE_DB_URL'))
+const checked = process.argv.includes('--linked')
+  ? linkedFacts()
+  : await facts(env('HOSTED_DB_URL'))
 const missing = [...reference].filter((f) => !checked.has(f))
 const extra = [...checked].filter((f) => !reference.has(f))
 for (const f of missing) console.log(`MISSING ${f}`)
