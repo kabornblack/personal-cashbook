@@ -1,7 +1,7 @@
 // Smoke UI only: proves auth, RLS and the views work end to end.
 import type { Session } from '@supabase/supabase-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { formatMoney } from './lib/ledger/index.ts'
 import {
   type Book,
@@ -10,11 +10,18 @@ import {
   fetchYearSummaries,
   fiscalYearOf,
 } from './lib/reports.ts'
+import { ACCOUNT_GONE, dropDeletedAccount } from './lib/signIn.ts'
 import { supabase } from './lib/supabase.ts'
+import { SignIn } from './SignIn.tsx'
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [notice, setNotice] = useState('')
   const queryClient = useQueryClient()
+
+  useEffect(() => {
+    void dropDeletedAccount(supabase).then((gone) => gone && setNotice(ACCOUNT_GONE))
+  }, [])
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
@@ -26,90 +33,7 @@ export default function App() {
   }, [queryClient])
 
   if (session === undefined) return <main className="p-4">Loading…</main>
-  return <main className="mx-auto max-w-md p-4">{session ? <Overview /> : <SignIn />}</main>
-}
-
-// Two steps: email a six-digit code, then type it here. No link to tap, so the
-// session is created in the app that asked for it (matters for installed PWAs).
-function SignIn() {
-  const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [codeSent, setCodeSent] = useState(false)
-  const [status, setStatus] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function sendCode(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    const { error } = await supabase.auth.signInWithOtp({ email })
-    setStatus(error ? error.message : `We emailed a six-digit code to ${email}.`)
-    if (!error) setCodeSent(true)
-    setBusy(false)
-  }
-
-  async function verify(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: 'email' })
-    if (error) setStatus(error.message)
-    setBusy(false)
-  }
-
-  return (
-    <div className="space-y-3">
-      <h1 className="text-xl font-bold">Cashbook</h1>
-      {!codeSent ? (
-        <form onSubmit={sendCode} className="space-y-3">
-          <label className="block">
-            Email
-            <input
-              className="block w-full border p-2"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <button className="border px-4 py-2" disabled={busy}>
-            Email me a code
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={verify} className="space-y-3">
-          <label className="block">
-            Six-digit code
-            <input
-              className="block w-full border p-2"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </label>
-          <button className="border px-4 py-2" disabled={busy}>
-            Sign in
-          </button>
-          <button
-            type="button"
-            className="ml-3 underline"
-            onClick={() => {
-              setCodeSent(false)
-              setCode('')
-              setStatus('')
-            }}
-          >
-            Use another email or resend
-          </button>
-        </form>
-      )}
-      <p role="status">{status}</p>
-    </div>
-  )
+  return <main className="mx-auto max-w-md p-4">{session ? <Overview /> : <SignIn key={notice} client={supabase} notice={notice} />}</main>
 }
 
 function Overview() {
