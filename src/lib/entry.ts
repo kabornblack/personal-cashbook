@@ -1,0 +1,223 @@
+/**
+ * What the Add screen records, in plain facts. This file holds the ONE mapping
+ * from entry shape to book, picks the ledger function, and works out what an
+ * entry will do to the figures on screen. It never builds postings: the database
+ * does that.
+ */
+import {
+  formatMoney,
+  type LedgerClient,
+  recordBorrow,
+  recordLend,
+  recordMoneyIn,
+  recordMoneyOut,
+  recordOpeningBalance,
+  recordRepayment,
+} from './ledger/index.ts'
+import { type Book, fiscalYearOf, type Person, type YearSummary } from './reports.ts'
+
+export type Shape = 'in' | 'out' | 'lent' | 'borrow' | 'repaid'
+export type OpeningShape = 'owed_to_you' | 'owed_by_you'
+export type AnyShape = Shape | OpeningShape
+
+interface ShapeInfo {
+  label: string
+  /** The kind of book the entry lands in. Screens never name a book otherwise. */
+  book: 'personal' | 'fie'
+  /** What the second row asks for. */
+  needs: 'person' | 'category'
+  doing: string
+}
+
+export const SHAPES: Record<AnyShape, ShapeInfo> = {
+  in: { label: 'In', book: 'fie', needs: 'category', doing: 'Money coming in' },
+  out: { label: 'Out', book: 'fie', needs: 'category', doing: 'Money going out' },
+  lent: { label: 'Lent', book: 'personal', needs: 'person', doing: 'Lending to someone' },
+  borrow: { label: 'Borrow', book: 'personal', needs: 'person', doing: 'Borrowing from someone' },
+  repaid: { label: 'Repaid', book: 'personal', needs: 'person', doing: 'Paying a debt back' },
+  owed_to_you: { label: 'They owe me', book: 'personal', needs: 'person', doing: 'An earlier debt, no money moves' },
+  owed_by_you: { label: 'I owe them', book: 'personal', needs: 'person', doing: 'An earlier debt, no money moves' },
+}
+
+export const ADD_SHAPES: readonly Shape[] = ['in', 'out', 'lent', 'borrow', 'repaid']
+export const OPENING_SHAPES: readonly OpeningShape[] = ['owed_to_you', 'owed_by_you']
+
+const BOOK_NAMES = { personal: 'personal book', fie: 'business book' } as const
+
+export const landsIn = (shape: AnyShape) =>
+  `${SHAPES[shape].doing} — goes to your ${BOOK_NAMES[SHAPES[shape].book]}`
+
+export function bookFor(books: Book[], shape: AnyShape): Book | undefined {
+  return books.find((b) => b.kind === SHAPES[shape].book)
+}
+
+/** An entry ready to record. */
+export interface Draft {
+  shape: AnyShape
+  book: Book
+  amountMinor: bigint
+  currency: string
+  /** 'YYYY-MM-DD' */
+  date: string
+  note: string
+  /** Absent for earlier debts, where no money moves. */
+  cashAccountId?: string
+  category?: { id: string; name: string }
+  person?: { id: string; name: string }
+  /** Set for 'repaid': 'in' means they pay you back. */
+  repayment?: 'in' | 'out'
+}
+
+/** A repayment goes whichever way the debt does. Null when nothing is owed. */
+export function repaymentDirection(balanceMinor: bigint): 'in' | 'out' | null {
+  return balanceMinor > 0n ? 'in' : balanceMinor < 0n ? 'out' : null
+}
+
+/** How the entry changes what the person owes you. */
+export function balanceChange(draft: Pick<Draft, 'shape' | 'amountMinor' | 'repayment'>): bigint {
+  const { shape, amountMinor, repayment } = draft
+  if (shape === 'lent' || shape === 'owed_to_you') return amountMinor
+  if (shape === 'borrow' || shape === 'owed_by_you') return -amountMinor
+  if (shape === 'repaid') return repayment === 'in' ? -amountMinor : amountMinor
+  return 0n
+}
+
+/** "Tom owes you €500", from the balance the person will have afterwards. */
+export function standing(name: string, balanceMinor: bigint, currency: string): string {
+  if (balanceMinor > 0n) return `${name} owes you ${formatMoney(balanceMinor, currency)}`
+  if (balanceMinor < 0n) return `you owe ${name} ${formatMoney(-balanceMinor, currency)}`
+  return `you and ${name} are square`
+}
+
+export const balanceIn = (person: Person | undefined, currency: string): bigint =>
+  person?.balances.find((b) => b.currency === currency)?.balanceMinor ?? 0n
+
+/** The entry's short explanation, which exports will carry. */
+export function describeDraft(draft: Draft): string {
+  const name = draft.person?.name ?? ''
+  switch (draft.shape) {
+    case 'in':
+    case 'out':
+      return draft.category!.name
+    case 'lent':
+      return `Lent to ${name}`
+    case 'borrow':
+      return `Borrowed from ${name}`
+    case 'repaid':
+      return draft.repayment === 'in' ? `${name} paid you back` : `You paid ${name} back`
+    case 'owed_to_you':
+      return `Earlier debt from ${name}`
+    case 'owed_by_you':
+      return `Earlier debt to ${name}`
+  }
+}
+
+/** Writes the entry through the ledger functions. Resolves to its id. */
+export function record(client: LedgerClient, draft: Draft): Promise<string> {
+  const facts = {
+    bookId: draft.book.id,
+    amountMinor: draft.amountMinor,
+    currency: draft.currency,
+    date: draft.date,
+    description: describeDraft(draft),
+    note: draft.note.trim() || undefined,
+  }
+  if (draft.shape === 'owed_to_you' || draft.shape === 'owed_by_you') {
+    return recordOpeningBalance(client, {
+      ...facts,
+      counterpartyId: draft.person!.id,
+      direction: draft.shape,
+    })
+  }
+  const paid = { ...facts, cashAccountId: draft.cashAccountId! }
+  switch (draft.shape) {
+    case 'in':
+      return recordMoneyIn(client, { ...paid, categoryId: draft.category!.id })
+    case 'out':
+      return recordMoneyOut(client, { ...paid, categoryId: draft.category!.id })
+    case 'lent':
+      return recordLend(client, { ...paid, counterpartyId: draft.person!.id })
+    case 'borrow':
+      return recordBorrow(client, { ...paid, counterpartyId: draft.person!.id })
+    case 'repaid':
+      return recordRepayment(client, {
+        ...paid,
+        counterpartyId: draft.person!.id,
+        direction: draft.repayment!,
+      })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Optimistic figures. `sign` -1n takes a failed entry back out again, leaving
+// any other entry still on its way in place.
+// ---------------------------------------------------------------------------
+
+const ACTIVITY_KIND = {
+  lent: 'lend',
+  borrow: 'borrow',
+  owed_to_you: 'adjustment',
+  owed_by_you: 'adjustment',
+} as const
+
+export function applyToPeople(people: Person[], draft: Draft, sign: 1n | -1n = 1n): Person[] {
+  if (!draft.person) return people
+  return people.map((person) => {
+    if (person.counterpartyId !== draft.person!.id) return person
+    const balance = balanceIn(person, draft.currency) + sign * balanceChange(draft)
+    const others = person.balances.filter((b) => b.currency !== draft.currency)
+    return {
+      ...person,
+      balances: [...others, { currency: draft.currency, balanceMinor: balance }],
+      lastActivity:
+        sign < 0n
+          ? person.lastActivity
+          : {
+              kind:
+                draft.shape === 'repaid'
+                  ? (`repayment_${draft.repayment!}` as const)
+                  : ACTIVITY_KIND[draft.shape as keyof typeof ACTIVITY_KIND],
+              date: draft.date,
+              description: describeDraft(draft),
+              amountMinor: draft.amountMinor,
+              currency: draft.currency,
+            },
+    }
+  })
+}
+
+/** The fiscal year an entry dated `date` falls in. */
+export function yearOf(date: string, startMonth: number): number {
+  const [year, month, day] = date.split('-').map(Number)
+  return fiscalYearOf(new Date(year!, month! - 1, day), startMonth)
+}
+
+export function applyToYear(
+  rows: YearSummary[],
+  draft: Draft,
+  sign: 1n | -1n = 1n,
+): YearSummary[] {
+  if (draft.shape !== 'in' && draft.shape !== 'out') return rows
+  const income = draft.shape === 'in' ? sign * draft.amountMinor : 0n
+  const expense = draft.shape === 'out' ? sign * draft.amountMinor : 0n
+  const existing = rows.find((r) => r.currency === draft.currency) ?? {
+    bookId: draft.book.id,
+    fiscalYear: yearOf(draft.date, draft.book.fiscalYearStartMonth),
+    currency: draft.currency,
+    incomeMinor: 0n,
+    expenseMinor: 0n,
+    netMinor: 0n,
+    priorPeriodIncomeMinor: 0n,
+    priorPeriodExpenseMinor: 0n,
+    priorPeriodNetMinor: 0n,
+  }
+  return [
+    ...rows.filter((r) => r.currency !== draft.currency),
+    {
+      ...existing,
+      incomeMinor: existing.incomeMinor + income,
+      expenseMinor: existing.expenseMinor + expense,
+      netMinor: existing.netMinor + income - expense,
+    },
+  ].sort((a, b) => a.currency.localeCompare(b.currency))
+}

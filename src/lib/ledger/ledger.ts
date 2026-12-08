@@ -103,6 +103,22 @@ function localToday(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/**
+ * Adds someone money can be lent to or borrowed from, in one book. Their account
+ * is created by the database. Resolves to the person's id.
+ */
+export async function addPerson(
+  client: LedgerClient,
+  args: { bookId: string; name: string },
+): Promise<string> {
+  const result = await client
+    .from('counterparties')
+    .insert({ book_id: args.bookId, name: args.name.trim() })
+    .select('id')
+    .single()
+  return unwrap(result).id
+}
+
 /** Each function resolves to the new entry's id. */
 export async function recordMoneyIn(client: LedgerClient, args: MoneyInArgs): Promise<string> {
   return unwrap(

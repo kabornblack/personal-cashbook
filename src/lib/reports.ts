@@ -1,4 +1,5 @@
 /** Read side: balances and totals come only from the SQL views. */
+import type { Database } from './database.types.ts'
 import type { LedgerClient } from './ledger/index.ts'
 
 export interface Book {
@@ -78,6 +79,38 @@ export interface Person {
   archived: boolean
   /** Empty when nothing has ever been recorded for them. */
   balances: Array<{ currency: string; balanceMinor: bigint }>
+  /** Their newest entry that has not been cancelled, by entry date. */
+  lastActivity: Activity | null
+}
+
+export interface Activity {
+  kind: Database['public']['Enums']['entry_kind']
+  date: string
+  description: string
+  amountMinor: bigint
+  currency: string
+}
+
+function activityOf(
+  entry:
+    | {
+        kind: Activity['kind']
+        entry_date: string
+        description: string
+        postings: Array<{ amount_minor: string; currency: string }>
+      }
+    | undefined,
+): Activity | null {
+  // Both sides of an entry are the same size; the positive one is the amount.
+  const debit = entry?.postings.find((p) => !p.amount_minor.startsWith('-'))
+  if (!entry || !debit) return null
+  return {
+    kind: entry.kind,
+    date: entry.entry_date,
+    description: entry.description,
+    amountMinor: BigInt(debit.amount_minor),
+    currency: debit.currency,
+  }
 }
 
 /**
@@ -87,7 +120,19 @@ export interface Person {
  */
 export async function fetchPeople(client: LedgerClient): Promise<Person[]> {
   const [people, balances] = await Promise.all([
-    client.from('counterparties').select('id, book_id, name, archived_at').order('name'),
+    client
+      .from('counterparties')
+      .select(
+        `id, book_id, name, archived_at,
+         entries(kind, entry_date, description, postings(amount_minor::text, currency))`,
+      )
+      // Cancelled entries and the entries that cancel them are not "activity".
+      .is('entries.reverses', null)
+      .is('entries.reversed_by', null)
+      .order('entry_date', { referencedTable: 'entries', ascending: false })
+      .order('entry_number', { referencedTable: 'entries', ascending: false })
+      .limit(1, { referencedTable: 'entries' })
+      .order('name'),
     fetchCounterpartyBalances(client),
   ])
   if (people.error) throw people.error
@@ -100,6 +145,7 @@ export async function fetchPeople(client: LedgerClient): Promise<Person[]> {
       balances: balances
         .filter((b) => b.counterpartyId === row.id)
         .map(({ currency, balanceMinor }) => ({ currency, balanceMinor })),
+      lastActivity: activityOf(row.entries[0]),
     }))
     .filter((p) => !p.archived || p.balances.some((b) => b.balanceMinor !== 0n))
 }
@@ -132,4 +178,41 @@ export async function fetchYearSummaries(
     priorPeriodExpenseMinor: BigInt(row.prior_period_expense_minor!),
     priorPeriodNetMinor: BigInt(row.prior_period_net_minor!),
   }))
+}
+
+export interface Category {
+  id: string
+  bookId: string
+  name: string
+  direction: 'income' | 'expense'
+}
+
+export interface Setup {
+  books: Book[]
+  /** Each book's built-in cash account, by book id. */
+  cashAccounts: Record<string, string>
+  categories: Category[]
+}
+
+/** What recording an entry needs to know, none of which changes between entries. */
+export async function fetchSetup(client: LedgerClient): Promise<Setup> {
+  const [books, cash, categories] = await Promise.all([
+    fetchBooks(client),
+    client.from('accounts').select('id, book_id').eq('system_key', 'cash'),
+    client
+      .from('categories')
+      .select('id, book_id, name, direction')
+      .is('archived_at', null)
+      .order('name'),
+  ])
+  if (cash.error) throw cash.error
+  if (categories.error) throw categories.error
+  return {
+    books,
+    cashAccounts: Object.fromEntries(cash.data.map((a) => [a.book_id, a.id])),
+    // The first one is the default, which should not be a catch-all "Other".
+    categories: categories.data
+      .map((c) => ({ id: c.id, bookId: c.book_id, name: c.name, direction: c.direction }))
+      .sort((a, b) => Number(/^other/i.test(a.name)) - Number(/^other/i.test(b.name))),
+  }
 }
