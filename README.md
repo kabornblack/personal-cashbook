@@ -50,6 +50,16 @@ Restart the stack (`supabase stop`, `supabase start`) after editing
 
 Tests create their own users and leave them behind. `npm run db:reset` clears them.
 
+## Continuous integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to `main`
+and every pull request: typecheck, build, then the whole test suite against a
+Supabase stack built from `supabase/migrations`. Any failure fails the run.
+
+`npm audit` reports 4 moderate findings in `glob`/`minimatch`, reached only
+through `workbox-build` (build time, not shipped to users). Its latest release
+still asks for the affected major, so there is no plain version bump to take.
+
 ## Layout
 
 ```
