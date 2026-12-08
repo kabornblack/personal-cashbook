@@ -78,13 +78,13 @@ export function SignIn({ client, notice = '' }: { client: LedgerClient; notice?:
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-bold">Cashbook</h1>
+      <h1 className="font-display text-2xl font-semibold">Cashbook</h1>
       {expiresAt === null ? (
         <form onSubmit={sendCode} className="space-y-3">
           <label className="block">
             Email
             <input
-              className="block w-full border p-2"
+              className="mt-1 block min-h-12 w-full rounded-control border border-line bg-surface px-3"
               type="email"
               autoComplete="email"
               required
@@ -92,7 +92,10 @@ export function SignIn({ client, notice = '' }: { client: LedgerClient; notice?:
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
-          <button className="border px-4 py-2" disabled={busy}>
+          <button
+            className="min-h-12 w-full rounded-full bg-primary font-semibold text-surface active:bg-deep disabled:bg-tint disabled:text-muted"
+            disabled={busy}
+          >
             Email me a code
           </button>
         </form>
@@ -105,7 +108,7 @@ export function SignIn({ client, notice = '' }: { client: LedgerClient; notice?:
           <label className="block">
             Six-digit code
             <input
-              className="block w-full border p-2"
+              className="mt-1 block min-h-12 w-full rounded-control border border-line bg-surface px-3"
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
@@ -116,10 +119,13 @@ export function SignIn({ client, notice = '' }: { client: LedgerClient; notice?:
               onChange={(e) => setCode(e.target.value)}
             />
           </label>
-          <button className="border px-4 py-2" disabled={busy}>
+          <button
+            className="min-h-12 w-full rounded-full bg-primary font-semibold text-surface active:bg-deep disabled:bg-tint disabled:text-muted"
+            disabled={busy}
+          >
             Sign in
           </button>
-          <button type="button" className="ml-3 underline" onClick={startOver}>
+          <button type="button" className="min-h-11 w-full text-primary underline" onClick={startOver}>
             Use another email or resend
           </button>
         </form>
@@ -129,7 +135,7 @@ export function SignIn({ client, notice = '' }: { client: LedgerClient; notice?:
       {expiresAt === null && unknown !== '' && unknown === email && (
         <button
           type="button"
-          className="border px-4 py-2"
+          className="min-h-12 w-full rounded-control border border-line bg-surface px-4 font-medium"
           disabled={busy}
           onClick={() => void send(true)}
         >

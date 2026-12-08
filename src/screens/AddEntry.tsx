@@ -1,0 +1,368 @@
+// The screen that matters most: amount, who or what, save. The keypad is our
+// own, so no OS keyboard appears. With `opening`, the same screen records debts
+// that already existed.
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { type Amount, amountOf, EMPTY, type Key, press } from '../lib/amountPad.ts'
+import { dayLabel, isoDate } from '../lib/dates.ts'
+import {
+  ADD_SHAPES,
+  type AnyShape,
+  balanceChange,
+  balanceIn,
+  bookFor,
+  type Draft,
+  landsIn,
+  OPENING_SHAPES,
+  repaymentDirection,
+  SHAPES,
+  standing,
+} from '../lib/entry.ts'
+import { addPerson, currencyExponent, formatMoney, type LedgerClient } from '../lib/ledger/index.ts'
+import type { Person, Setup } from '../lib/reports.ts'
+import { Figure } from '../ui/Figure.tsx'
+import { Avatar, BackspaceIcon } from '../ui/parts.tsx'
+import { peopleKey } from '../useRecordEntry.ts'
+import { Picker } from './Picker.tsx'
+
+const KEYS: Key[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back']
+const lastCategory = (direction: string) => `cashbook.lastCategory.${direction}`
+const remembered = (key: string) => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+export function AddEntry({
+  client,
+  setup,
+  people,
+  opening = false,
+  initial,
+  unavailable,
+  onSave,
+}: {
+  client: LedgerClient
+  setup: Setup | undefined
+  people: Person[] | undefined
+  opening?: boolean
+  /** A failed entry being tried again. */
+  initial?: Draft
+  /** Why the books and people could not be read, if they could not. */
+  unavailable?: string
+  onSave: (draft: Draft) => void
+}) {
+  const cache = useQueryClient()
+  const [shape, setShape] = useState<AnyShape>(
+    initial?.shape ?? (opening ? 'owed_to_you' : 'lent'),
+  )
+  const [amount, setAmount] = useState<Amount>(() =>
+    initial ? amountOf(initial.amountMinor, currencyExponent(initial.currency)) : EMPTY,
+  )
+  const [personId, setPersonId] = useState(initial?.person?.id)
+  const [categoryId, setCategoryId] = useState(initial?.category?.id)
+  const [date, setDate] = useState(initial?.date ?? isoDate())
+  const [note, setNote] = useState(initial?.note ?? '')
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [recorded, setRecorded] = useState('')
+  // A double tap must not record the entry twice.
+  const done = useRef(false)
+
+  const info = SHAPES[shape]
+  const book = setup && bookFor(setup.books, shape)
+  const currency = book?.baseCurrency ?? 'EUR'
+  const exponent = currencyExponent(currency)
+
+  const choosable = (people ?? []).filter((p) => p.bookId === book?.id)
+  const person = choosable.find((p) => p.counterpartyId === personId)
+  const balance = balanceIn(person, currency)
+
+  const direction = shape === 'in' ? 'income' : 'expense'
+  const categories = (setup?.categories ?? []).filter(
+    (c) => c.bookId === book?.id && c.direction === direction,
+  )
+  const category =
+    categories.find((c) => c.id === categoryId) ??
+    categories.find((c) => c.id === remembered(lastCategory(direction))) ??
+    categories[0]
+
+  const repayment = shape === 'repaid' ? (repaymentDirection(balance) ?? undefined) : undefined
+
+  /** What is still missing, in the words the save button shows. */
+  function missingWhat(): string {
+    if (!setup || !people) return unavailable ?? 'Loading…'
+    if (!book) return 'No book for this kind of entry'
+    if (amount.minor === 0n) return 'Enter an amount'
+    if (info.needs === 'category') return category ? '' : 'No category to use'
+    if (!person) return 'Choose who'
+    if (shape === 'repaid' && !repayment) return `Nothing is owed between you and ${person.name}`
+    return ''
+  }
+  const missing = missingWhat()
+
+  const money = formatMoney(amount.minor, currency)
+  const consequence =
+    info.needs === 'category'
+      ? `${money} ${shape === 'in' ? 'in' : 'out'}, ${category?.name}`
+      : person &&
+        standing(
+          person.name,
+          balance + balanceChange({ shape, amountMinor: amount.minor, repayment }),
+          currency,
+        )
+  const saveLabel = missing || `Save — ${consequence}`
+
+  function save() {
+    if (missing || !book || done.current) return
+    const draft: Draft = {
+      shape,
+      book,
+      amountMinor: amount.minor,
+      currency,
+      date,
+      note,
+      cashAccountId: opening ? undefined : setup!.cashAccounts[book.id],
+      category: info.needs === 'category' ? category : undefined,
+      person:
+        info.needs === 'person' ? { id: person!.counterpartyId, name: person!.name } : undefined,
+      repayment,
+    }
+    if (draft.category) {
+      try {
+        localStorage.setItem(lastCategory(direction), draft.category.id)
+      } catch {
+        // Only a convenience.
+      }
+    }
+    if (opening) {
+      // Stay here: people usually have more than one earlier debt.
+      setRecorded(`Recorded: ${consequence}. Add another, or tap Done.`)
+      setAmount(EMPTY)
+      setPersonId(undefined)
+      setNote('')
+      setNoteOpen(false)
+    } else {
+      done.current = true
+    }
+    onSave(draft)
+  }
+
+  function choose(next: AnyShape) {
+    const nextCurrency = (setup && bookFor(setup.books, next))?.baseCurrency ?? currency
+    if (currencyExponent(nextCurrency) !== exponent) setAmount(EMPTY)
+    setShape(next)
+  }
+
+  const type = useCallback((key: Key) => setAmount((a) => press(a, key, exponent)), [exponent])
+
+  // A physical keyboard works too, except while writing in a field.
+  useEffect(() => {
+    if (picking) return
+    function onKey(event: KeyboardEvent) {
+      if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey) return
+      const key = event.key === 'Backspace' ? 'back' : event.key === ',' ? '.' : event.key
+      if ((KEYS as string[]).includes(key)) type(key as Key)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [picking, type])
+
+  const closePicker = useCallback(() => setPicking(false), [])
+
+  async function create(name: string) {
+    const bookId = book!.id
+    const id = await addPerson(client, { bookId, name })
+    await cache.cancelQueries({ queryKey: peopleKey })
+    cache.setQueryData<Person[]>(peopleKey, (list) => [
+      ...(list ?? []),
+      { bookId, counterpartyId: id, name, archived: false, balances: [], lastActivity: null },
+    ])
+    setPersonId(id)
+    setPicking(false)
+  }
+
+  const where =
+    shape === 'repaid' && person && repayment
+      ? `${repayment === 'in' ? `${person.name} is paying you back` : `You are paying ${person.name} back`} — goes to your personal book`
+      : landsIn(shape)
+
+  const long = money.length
+  const size = long > 13 ? 'text-3xl' : long > 10 ? 'text-4xl' : 'text-5xl'
+  const side = 'flex min-h-11 min-w-16 items-center font-medium text-primary disabled:text-muted'
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-3 px-screen pt-[max(env(safe-area-inset-top),0.5rem)] pb-[max(env(safe-area-inset-bottom),1rem)]">
+      <header className="flex items-center justify-between">
+        <a href="#/" className={side}>
+          {recorded ? 'Done' : 'Cancel'}
+        </a>
+        <h1 className="font-display text-lg font-semibold">
+          {opening ? 'Earlier debts' : 'Add entry'}
+        </h1>
+        <button type="button" className={`${side} justify-end`} disabled={!!missing} onClick={save}>
+          Save
+        </button>
+      </header>
+
+      <div role="group" aria-label="Kind of entry" className="flex gap-1.5">
+        {(opening ? OPENING_SHAPES : ADD_SHAPES).map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={shape === id}
+            onClick={() => choose(id)}
+            className={`min-h-11 flex-1 rounded-control border text-sm font-medium ${
+              shape === id ? 'border-primary bg-primary text-surface' : 'border-line bg-surface'
+            }`}
+          >
+            {SHAPES[id].label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-1 flex-col items-center justify-center text-center">
+        <p data-testid="amount" aria-live="polite">
+          <Figure
+            minor={amount.minor}
+            currency={currency}
+            className={`font-semibold ${size}`}
+            fractionClassName="text-muted"
+          />
+        </p>
+        <p className="mt-1 text-sm text-muted">{where}</p>
+        {recorded && (
+          <p role="status" className="mt-2 text-sm font-medium text-positive">
+            {recorded}
+          </p>
+        )}
+      </div>
+
+      <button
+        type="button"
+        disabled={!setup || !people}
+        onClick={() => setPicking(true)}
+        data-testid="second-row"
+        className="flex min-h-16 items-center gap-3 rounded-card border border-line bg-surface px-4 py-2 text-left"
+      >
+        {info.needs === 'person' && person && <Avatar name={person.name} />}
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-muted">
+            {info.needs === 'person' ? 'Who' : 'Category'}
+          </span>
+          <span className="block truncate font-medium">
+            {info.needs === 'person' ? (person?.name ?? 'Choose a person') : (category?.name ?? '—')}
+          </span>
+        </span>
+        {info.needs === 'person' && person && balance !== 0n && (
+          <span className={`text-sm ${balance > 0n ? 'text-positive' : 'text-negative'}`}>
+            {balance > 0n ? 'owes you ' : 'you owe '}
+            {formatMoney(balance > 0n ? balance : -balance, currency)}
+          </span>
+        )}
+      </button>
+
+      <div className="grid grid-cols-2 gap-2">
+        <label className="relative flex min-h-11 items-center justify-center rounded-control border border-line bg-surface text-sm font-medium focus-within:border-primary">
+          <span className="sr-only">Date: </span>
+          {dayLabel(date)}
+          {/* The native date picker, laid over the button it belongs to. */}
+          <input
+            type="date"
+            // Reaches over the 1px border, so the tap area is the full 44px.
+            className="absolute -top-px -left-px h-[calc(100%+2px)] w-[calc(100%+2px)] opacity-0"
+            value={date}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker?.()
+              } catch {
+                // Older browsers open it on their own.
+              }
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          aria-expanded={noteOpen}
+          onClick={() => setNoteOpen(!noteOpen)}
+          className="min-h-11 truncate rounded-control border border-dashed border-muted px-2 text-sm text-muted"
+        >
+          {note.trim() || 'Add a note'}
+        </button>
+      </div>
+      {noteOpen && (
+        <label className="block">
+          <span className="sr-only">Note</span>
+          <input
+            className="block min-h-11 w-full rounded-control border border-line bg-surface px-3"
+            placeholder="Note"
+            value={note}
+            autoFocus
+            enterKeyHint="done"
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && setNoteOpen(false)}
+          />
+        </label>
+      )}
+
+      <div role="group" aria-label="Amount keypad" className="grid grid-cols-3 gap-2">
+        {KEYS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-label={key === 'back' ? 'Delete' : key === '.' ? 'Decimal point' : undefined}
+            aria-pressed={key === '.' ? amount.decimals !== null : undefined}
+            disabled={key === '.' && exponent === 0}
+            onClick={() => type(key)}
+            className={`flex min-h-13 items-center justify-center rounded-control text-2xl font-medium select-none active:bg-tint disabled:text-muted ${
+              key === '.' && amount.decimals !== null ? 'bg-tint' : 'bg-surface'
+            }`}
+          >
+            {key === 'back' ? <BackspaceIcon /> : key}
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        disabled={!!missing}
+        onClick={save}
+        data-testid="save"
+        className="min-h-14 rounded-full bg-primary px-4 font-semibold text-balance text-surface active:bg-deep disabled:bg-tint disabled:text-muted"
+      >
+        {saveLabel}
+      </button>
+
+      {picking && info.needs === 'person' && (
+        <Picker
+          title="Who?"
+          avatars
+          choices={[...choosable]
+            // Whoever was dealt with last is the likeliest next.
+            .sort((a, b) => (b.lastActivity?.date ?? '').localeCompare(a.lastActivity?.date ?? ''))
+            .map((p) => ({ id: p.counterpartyId, name: p.name }))}
+          onPick={(id) => {
+            setPersonId(id)
+            setPicking(false)
+          }}
+          onClose={closePicker}
+          onCreate={create}
+        />
+      )}
+      {picking && info.needs === 'category' && (
+        <Picker
+          title="Category"
+          choices={categories}
+          onPick={(id) => {
+            setCategoryId(id)
+            setPicking(false)
+          }}
+          onClose={closePicker}
+        />
+      )}
+    </main>
+  )
+}

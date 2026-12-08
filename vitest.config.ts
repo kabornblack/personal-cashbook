@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig(({ mode }) => ({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'tests/**/*.test.{ts,tsx}'],
     // One database is shared, and the TRUNCATE tests lock every table: parallel
     // files can deadlock against them.
     fileParallelism: false,

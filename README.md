@@ -1,8 +1,8 @@
 # personal-cashbook
 
 **Cashbook**: a personal ledger and FIE cash book, built as an installable PWA.
-This repository currently holds the data foundation and a smoke-test page; the v1
-screens are not built yet. The product spec, including accepted amendments, is in
+Built so far: the data foundation, sign-in, **Add entry** and **Home**. The other
+v1 screens are not built yet. The product spec, including accepted amendments, is in
 [CLAUDE.md](CLAUDE.md).
 
 ## Requirements
@@ -86,7 +86,10 @@ src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
 src/lib/signIn.ts      two-step sign-in that survives a restart
-src/App.tsx            smoke UI: code sign-in (SignIn.tsx) and one page
+src/design/            colour, radius and font tokens (the only place for colours)
+src/lib/entry.ts       the one shape-to-book mapping; drafts and optimistic figures
+src/App.tsx            sign-in (SignIn.tsx) or the app (Shell.tsx)
+src/screens/           Add entry, Home, the picker and a Settings placeholder
 scripts/               env writer, seed, hosted schema and service checks
 tests/                 API tests; tests/sql/ runs against Postgres directly
 ```
@@ -100,6 +103,10 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 - "Delete" is `reverseEntry`; "Edit" is `editEntry`. Never combine calls by hand.
 - Amounts are `bigint` minor units. Use `parseAmount` and `formatMoney`. Select
   amount columns as `column::text` so they never pass through a JSON number.
+- Colours come only from `src/design/tokens.ts`; use the Tailwind names. Large
+  money figures use `<Figure>`. A test fails on a raw colour anywhere else.
+- Screens record entries through `src/lib/entry.ts` and add people with
+  `addPerson`. They never build postings or name a book id.
 - Positive posting = debit, negative = credit.
 - A People list starts from `counterparties` (`fetchPeople`), not from the balance
   view, which has no row for someone with no postings. Do not "fix" the view.
@@ -246,10 +253,10 @@ Needs the deployed URL, and your Resend account's email address.
 6. Switch back to Cashbook.
    **Pass:** the code field is there with your address above it.
    **Fail:** it is on the email step, blank, or open in Safari.
-7. Enter the code, tap **Sign in**. **Pass:** the Cashbook page with your books.
+7. Enter the code, tap **Sign in**. **Pass:** Cashbook's Home screen.
    Note whether iOS offered the code above the keyboard (nice, not required).
 8. Swipe Cashbook away and reopen. **Pass:** still signed in.
-9. Tap **Sign out**. Ask for a new code. Now **swipe Cashbook away completely**,
+9. Tap the settings icon, then **Sign out**. Ask for a new code. Now **swipe Cashbook away completely**,
    open Mail, then reopen Cashbook from the home screen.
    **Pass:** it opens on the code field and that code works.
    **Fail:** it opens on the email step.
@@ -269,6 +276,10 @@ other mail apps you did not try.
 
 ## Known gaps
 
+- No person statement, Year, lent items or Settings screen yet. Settings holds
+  only Sign out. Earlier debts can be added only from Home's empty state.
+- An entry cannot be edited or deleted from the screens yet.
+- The app icons predate the colour tokens.
 - No screen yet for export, account deletion, period locking or receipt upload.
 - No write path for `transfer`, or for the opening balance of cash and bank.
 - A lock can be moved back or removed by the book's owner. It guards against

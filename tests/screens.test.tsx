@@ -1,0 +1,416 @@
+// @vitest-environment happy-dom
+// The app driven as a person would drive it, against the local database: what
+// each shape writes, what the screen shows before the server answers, and what
+// happens when the write fails.
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatMoney } from '../src/lib/ledger/index.ts'
+import { Shell } from '../src/Shell.tsx'
+import { createUser, must, pool, postingsOf, type User } from './helpers.ts'
+
+type Gate = (url: string) => Promise<Response | null>
+
+/** A new account whose requests the test can hold back or break. */
+async function newUser() {
+  const control: { gate: Gate } = { gate: async () => null }
+  const user = await createUser(async (input, init) => {
+    return (await control.gate(String(input))) ?? fetch(input, init)
+  })
+  return { user, control }
+}
+
+function open(user: User) {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queries}>
+      <Shell client={user.client} />
+    </QueryClientProvider>,
+  )
+  return userEvent.setup()
+}
+
+beforeEach(() => {
+  window.location.hash = ''
+  localStorage.clear()
+})
+afterEach(cleanup)
+afterAll(() => pool.end())
+
+type Person = ReturnType<typeof userEvent.setup>
+
+const eur = (minor: bigint) => formatMoney(minor, 'EUR')
+/** What a screen reader hears for the figure inside a test id. */
+const figure = (testId: string) =>
+  screen.getByTestId(testId).querySelector('.sr-only')!.textContent
+const saveButton = () => screen.getByTestId('save') as HTMLButtonElement
+
+async function go(person: Person, link: string) {
+  await person.click(await screen.findByRole('link', { name: link }))
+}
+
+async function keys(person: Person, typed: string) {
+  const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
+  for (const key of typed) {
+    await person.click(pad.getByRole('button', { name: key === '.' ? 'Decimal point' : key }))
+  }
+}
+
+const shape = (person: Person, name: string) =>
+  person.click(screen.getByRole('button', { name, pressed: false }))
+
+/** Picks from the Who sheet, adding the person if they are new. */
+async function who(person: Person, name: string) {
+  await waitFor(() => expect(screen.getByTestId('second-row')).toHaveProperty('disabled', false))
+  await person.click(screen.getByTestId('second-row'))
+  const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
+  const known = sheet.queryByRole('button', { name: new RegExp(name) })
+  if (known) {
+    await person.click(known)
+  } else {
+    await person.type(sheet.getByLabelText('Name'), name)
+    await person.click(sheet.getByRole('button', { name: `Add “${name}”` }))
+  }
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+
+/** Every entry the user has, oldest first, with its postings by account. */
+async function ledger(user: User) {
+  const accounts = must(
+    await user.client.from('accounts').select('id, name, system_key, kind, book_id'),
+  )
+  const books = must(await user.client.from('books').select('id, kind'))
+  const entries = must(
+    await user.client.from('entries').select('*').order('created_at').order('entry_number'),
+  )
+  return Promise.all(
+    entries.map(async (entry) => ({
+      kind: entry.kind,
+      description: entry.description,
+      note: entry.note,
+      book: books.find((b) => b.id === entry.book_id)!.kind,
+      postings: (await postingsOf(user.client, entry.id)).map((p) => {
+        const account = accounts.find((a) => a.id === p.accountId)!
+        return [account.system_key ?? account.name, p.amount] as const
+      }),
+    })),
+  )
+}
+
+const written = (user: User, count: number) =>
+  waitFor(async () => {
+    const entries = await ledger(user)
+    expect(entries).toHaveLength(count)
+    return entries
+  })
+
+describe('every shape, through the screen', () => {
+  it('writes the right postings to the right book', async () => {
+    const { user } = await newUser()
+    const person = open(user)
+
+    /** Opens Add, does `fill`, saves, and returns the newest entry. */
+    async function add(count: number, expectedLabel: string, fill: () => Promise<void>) {
+      await go(person, 'Add entry')
+      await fill()
+      await waitFor(() => expect(saveButton().textContent).toBe(expectedLabel))
+      await person.click(saveButton())
+      return (await written(user, count))[count - 1]!
+    }
+
+    // Lent is already selected when the screen opens.
+    expect(
+      await add(1, `Save — Tom owes you ${eur(50_000n)}`, async () => {
+        expect(screen.getByRole('button', { name: 'Lent', pressed: true })).toBeTruthy()
+        await keys(person, '500')
+        await who(person, 'Tom')
+      }),
+    ).toMatchObject({
+      kind: 'lend',
+      book: 'personal',
+      description: 'Lent to Tom',
+      postings: [['Tom', 50_000n], ['cash', -50_000n]],
+    })
+
+    // Repaid goes whichever way the debt does: here, towards you.
+    expect(
+      await add(2, `Save — Tom owes you ${eur(30_000n)}`, async () => {
+        await shape(person, 'Repaid')
+        await keys(person, '200')
+        await who(person, 'Tom')
+        expect(screen.getByText(/Tom is paying you back/)).toBeTruthy()
+      }),
+    ).toMatchObject({
+      kind: 'repayment_in',
+      book: 'personal',
+      postings: [['cash', 20_000n], ['Tom', -20_000n]],
+    })
+
+    expect(
+      await add(3, `Save — you owe Ann ${eur(1_250n)}`, async () => {
+        await shape(person, 'Borrow')
+        await keys(person, '12.5')
+        await who(person, 'Ann')
+        await person.click(screen.getByRole('button', { name: 'Add a note' }))
+        await person.type(screen.getByPlaceholderText('Note'), 'for the van')
+      }),
+    ).toMatchObject({
+      kind: 'borrow',
+      book: 'personal',
+      note: 'for the van',
+      postings: [['cash', 1_250n], ['Ann', -1_250n]],
+    })
+
+    // The same chip, the other direction, because now you are the debtor.
+    expect(
+      await add(4, `Save — you owe Ann ${eur(250n)}`, async () => {
+        await shape(person, 'Repaid')
+        await keys(person, '10')
+        await who(person, 'Ann')
+        expect(screen.getByText(/You are paying Ann back/)).toBeTruthy()
+      }),
+    ).toMatchObject({
+      kind: 'repayment_out',
+      postings: [['Ann', 1_000n], ['cash', -1_000n]],
+    })
+
+    expect(
+      await add(5, `Save — ${eur(8_000n)} in, Sales`, async () => {
+        await shape(person, 'In')
+        expect(screen.getByText('Money coming in — goes to your business book')).toBeTruthy()
+        await keys(person, '80')
+      }),
+    ).toMatchObject({
+      kind: 'money_in',
+      book: 'fie',
+      description: 'Sales',
+      postings: [['cash', 8_000n], ['Sales', -8_000n]],
+    })
+
+    expect(
+      await add(6, `Save — ${eur(2_005n)} out, Materials`, async () => {
+        await shape(person, 'Out')
+        await keys(person, '20.05')
+        await person.click(screen.getByTestId('second-row'))
+        await person.click(screen.getByRole('button', { name: 'Materials' }))
+      }),
+    ).toMatchObject({
+      kind: 'money_out',
+      book: 'fie',
+      postings: [['Materials', 2_005n], ['cash', -2_005n]],
+    })
+
+    // Home shows what the six entries add up to.
+    await waitFor(() => expect(figure('owed-to-you')).toBe(eur(30_000n)))
+    expect(figure('you-owe')).toBe(eur(250n))
+    expect(screen.getByTestId('business').textContent).toContain(
+      `In ${eur(8_000n)} · Out ${eur(2_005n)}`,
+    )
+    expect(figure('business')).toBe(eur(5_995n))
+    expect(screen.getByTestId('person-Tom').textContent).toContain(`Paid you back ${eur(20_000n)}`)
+
+    // The category used last is offered first.
+    await go(person, 'Add entry')
+    await shape(person, 'Out')
+    expect(screen.getByTestId('second-row').textContent).toContain('Materials')
+  })
+
+  it('cannot save without an amount, a person, or a debt to repay', async () => {
+    const { user } = await newUser()
+    const person = open(user)
+    await go(person, 'Add entry')
+    await waitFor(() => expect(saveButton().textContent).toBe('Enter an amount'))
+    await keys(person, '5')
+    expect(saveButton().textContent).toBe('Choose who')
+    await shape(person, 'Repaid')
+    await who(person, 'Tom')
+    expect(saveButton().textContent).toBe('Nothing is owed between you and Tom')
+    expect(saveButton().disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
+    expect(await ledger(user)).toEqual([])
+  })
+})
+
+describe('earlier debts', () => {
+  it('are offered to a new account, move no money, and can follow one another', async () => {
+    const { user } = await newUser()
+    const person = open(user)
+    await go(person, 'Record an earlier debt')
+
+    await keys(person, '200')
+    await who(person, 'Tom')
+    await person.click(saveButton())
+    await screen.findByText(`Recorded: Tom owes you ${eur(20_000n)}. Add another, or tap Done.`)
+
+    await shape(person, 'I owe them')
+    await keys(person, '45')
+    await who(person, 'Ann')
+    await person.click(saveButton())
+
+    const entries = await written(user, 2)
+    expect(entries.map((e) => [e.kind, e.book, e.postings])).toEqual([
+      ['adjustment', 'personal', [['Tom', 20_000n], ['opening_balance', -20_000n]]],
+      ['adjustment', 'personal', [['opening_balance', 4_500n], ['Ann', -4_500n]]],
+    ])
+
+    await go(person, 'Done')
+    await waitFor(() => expect(figure('owed-to-you')).toBe(eur(20_000n)))
+    expect(figure('you-owe')).toBe(eur(4_500n))
+    expect(screen.queryByRole('link', { name: 'Record an earlier debt' })).toBeNull()
+  })
+})
+
+describe('saving', () => {
+  /** Holds ledger writes until the test decides how they end. */
+  function hold(control: { gate: Gate }) {
+    let answer!: (response: Response | null) => void
+    const held = new Promise<Response | null>((resolve) => (answer = resolve))
+    control.gate = (url) => (url.includes('/rpc/record_') ? held : Promise.resolve(null))
+    return { succeed: () => answer(null), fail: (response: Response) => answer(response) }
+  }
+
+  async function lend(person: Person, amount: string) {
+    await go(person, 'Add entry')
+    await keys(person, amount)
+    await who(person, 'Tom')
+    await person.click(saveButton())
+  }
+
+  it('shows the entry before the server has answered', async () => {
+    const { user, control } = await newUser()
+    const person = open(user)
+    const write = hold(control)
+    await lend(person, '50')
+
+    await waitFor(() => expect(figure('owed-to-you')).toBe(eur(5_000n)))
+    expect(screen.getByTestId('person-Tom').textContent).toContain(`Lent ${eur(5_000n)} · Today`)
+    expect(await ledger(user)).toEqual([])
+
+    write.succeed()
+    await written(user, 1)
+    expect(figure('owed-to-you')).toBe(eur(5_000n))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('puts the figures back and says why when the database refuses', async () => {
+    const { user, control } = await newUser()
+    const person = open(user)
+    await lend(person, '10')
+    await written(user, 1)
+
+    const write = hold(control)
+    await lend(person, '50')
+    await waitFor(() => expect(figure('owed-to-you')).toBe(eur(6_000n)))
+
+    write.fail(
+      new Response(JSON.stringify({ code: 'P0001', message: 'That period is locked' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(`Not saved: Lent to Tom, ${eur(5_000n)}.`)
+    expect(alert.textContent).toContain('That period is locked')
+    await waitFor(() => expect(figure('owed-to-you')).toBe(eur(1_000n)))
+    expect(screen.getByTestId('person-Tom').textContent).toContain(`Lent ${eur(1_000n)}`)
+
+    // Try again reopens the entry as it was typed.
+    control.gate = async () => null
+    await person.click(within(alert).getByRole('button', { name: 'Try again' }))
+    await waitFor(() =>
+      expect(saveButton().textContent).toBe(`Save — Tom owes you ${eur(6_000n)}`),
+    )
+    await person.click(saveButton())
+    await written(user, 2)
+  })
+
+  it('rolls back without a connection, and does not claim nothing was written', async () => {
+    const { user, control } = await newUser()
+    const person = open(user)
+    // Home has loaded once before the connection goes.
+    await screen.findByTestId('business')
+    await go(person, 'Add entry')
+    await shape(person, 'Out')
+    await keys(person, '7')
+    await waitFor(() => expect(saveButton().textContent).toBe(`Save — ${eur(700n)} out, Fuel`))
+    // Everything fails from here on, so no refetch can repair the figures.
+    control.gate = async () => {
+      throw new TypeError('network down')
+    }
+    await person.click(saveButton())
+
+    const alert = await screen.findByText(/Could not save Fuel/)
+    expect(alert.textContent).toContain('check the figures before trying again')
+    await waitFor(() =>
+      expect(screen.getByTestId('business').textContent).toContain(`Out ${eur(0n)}`),
+    )
+  })
+
+  it('records one entry for a double tap', async () => {
+    const { user } = await newUser()
+    const person = open(user)
+    await go(person, 'Add entry')
+    await keys(person, '5')
+    await who(person, 'Tom')
+    await person.dblClick(saveButton())
+    await written(user, 1)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(await ledger(user)).toHaveLength(1)
+  })
+})
+
+describe('people on Home', () => {
+  it('keeps a settled person listed', async () => {
+    const { user } = await newUser()
+    const person = open(user)
+    await go(person, 'Add entry')
+    await keys(person, '5')
+    await who(person, 'Tom')
+    await person.click(saveButton())
+    await written(user, 1)
+    await go(person, 'Add entry')
+    await shape(person, 'Repaid')
+    await keys(person, '5')
+    await who(person, 'Tom')
+    await waitFor(() => expect(saveButton().textContent).toBe('Save — you and Tom are square'))
+    await person.click(saveButton())
+    await written(user, 2)
+
+    const row = await screen.findByTestId('person-Tom')
+    await waitFor(() => expect(row.textContent).toContain('settled'))
+  })
+})
+
+describe('without a connection', () => {
+  it('says so instead of loading for ever', async () => {
+    const { user } = await newUser()
+    onlineManager.setOnline(false)
+    try {
+      const person = open(user)
+      await screen.findByText(/No connection\. Your figures will load/)
+      await go(person, 'Add entry')
+      expect(saveButton().textContent).toBe('No connection')
+      expect(saveButton().disabled).toBe(true)
+    } finally {
+      onlineManager.setOnline(true)
+    }
+    // And it recovers by itself.
+    await waitFor(() => expect(saveButton().textContent).toBe('Enter an amount'))
+  })
+
+  it('says so when the app is opened without one', async () => {
+    const { user, control } = await newUser()
+    control.gate = async () => {
+      throw new TypeError('network down')
+    }
+    // As on a cold start: the browser knows, and no event has fired.
+    const flag = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      open(user)
+      await screen.findByText(/No connection\. Your figures will load/)
+    } finally {
+      flag.mockRestore()
+    }
+  })
+})
