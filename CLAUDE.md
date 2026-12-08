@@ -1,0 +1,335 @@
+# Project: Cashbook — personal ledger + FIE cash book
+
+## What this is
+A phone-first installable PWA where a person records:
+1. Money lent to and borrowed from specific people, with a running balance per person.
+2. Non-monetary valuables lent out (items, not amounts).
+3. FIE (Estonian sole proprietor) income and expenditure on a cash basis.
+
+Goal: at year end, pull clean closing figures and an export to hand to an
+accountant. The app reports the user's own figures. It never gives tax advice and
+never claims to produce a legal filing or annual report. Entry speed is the
+product: if logging a transaction takes more than five seconds, the app has failed.
+
+Package name: `cashbook`. Build in the existing `personal-cashbook` folder.
+
+## Audience
+Small operators who currently track this in their head, in notes, or in WhatsApp.
+First market Estonia, including immigrant and diaspora operators. Entry speed is
+the product: more than five seconds to log a transaction and the app has failed.
+
+## Core architectural rule
+Double-entry inside, plain language outside. Every transaction is an `entry` with
+two or more `postings` summing to zero. The user never sees "debit", "credit" or
+"account" — they see "Tom owes you €50", "Paid €20 fuel", "Tom paid back €30".
+
+Lending money is not an expense and repayment is not income. A flat list of
+income/expense rows produces wrong balances and wrong tax figures. Do not
+simplify this away.
+
+## Stack
+React + TypeScript + Vite; vite-plugin-pwa; Tailwind;
+TanStack Query with optimistic updates for server state on the frontend;
+Supabase (Postgres + Auth magic link + Storage + RLS); Node 24.
+Tests: Vitest unit tests, alongside SQL-level tests for the invariant triggers and
+the RLS policies.
+Migrations are numbered SQL files in supabase/migrations, all checked in.
+Never create schema from a GUI. Deploy target: Vercel or Netlify.
+
+## Enums
+book_kind:          'personal' | 'fie' | 'company'   -- 'company' has no UI in v1
+account_kind:       'asset' | 'liability' | 'income' | 'expense' | 'equity'
+category_direction: 'income' | 'expense'
+entry_kind:         'money_in' | 'money_out' | 'lend' | 'borrow'
+                  | 'repayment_in' | 'repayment_out' | 'transfer' | 'adjustment'
+lent_item_status:   'out' | 'returned' | 'lost'
+
+## Tables (nine)
+All ids are uuid primary keys defaulting to gen_random_uuid() unless stated.
+All timestamps are timestamptz. Money is bigint minor units. Currency is char(3).
+
+```
+profiles
+  id             uuid PK, FK -> auth.users(id) ON DELETE CASCADE
+  display_name   text        NOT NULL
+  base_currency  char(3)     NOT NULL DEFAULT 'EUR'
+  created_at     timestamptz NOT NULL DEFAULT now()
+
+books
+  id                      uuid PK
+  owner_id                uuid        NOT NULL FK -> profiles(id) ON DELETE CASCADE
+  kind                    book_kind   NOT NULL
+  name                    text        NOT NULL
+  base_currency           char(3)     NOT NULL
+  fiscal_year_start_month smallint    NOT NULL DEFAULT 1 CHECK (between 1 and 12)
+  created_at              timestamptz NOT NULL DEFAULT now()
+  archived_at             timestamptz NULL
+  UNIQUE (id, owner_id)   -- supports composite FKs below
+  INDEX (owner_id)
+
+counterparties
+  id          uuid PK
+  book_id     uuid        NOT NULL FK -> books(id) ON DELETE CASCADE
+  name        text        NOT NULL
+  phone       text        NULL
+  note        text        NULL
+  created_at  timestamptz NOT NULL DEFAULT now()
+  archived_at timestamptz NULL
+  UNIQUE INDEX (book_id, lower(name))
+
+accounts
+  id              uuid PK
+  book_id         uuid         NOT NULL FK -> books(id) ON DELETE CASCADE
+  kind            account_kind NOT NULL
+  name            text         NOT NULL
+  system_key      text         NULL  -- 'cash'|'bank'|'opening_balance'|'owner_equity'
+  counterparty_id uuid         NULL  FK -> counterparties(id) ON DELETE RESTRICT
+  created_at      timestamptz  NOT NULL DEFAULT now()
+  archived_at     timestamptz  NULL
+  CHECK (counterparty_id IS NULL OR kind = 'asset')
+  UNIQUE (id, kind)                      -- supports the categories composite FK
+  UNIQUE (id, book_id)                   -- supports the postings composite FK
+  UNIQUE INDEX (book_id, system_key) WHERE system_key IS NOT NULL
+  UNIQUE INDEX (book_id, counterparty_id) WHERE counterparty_id IS NOT NULL
+
+categories
+  id           uuid PK
+  book_id      uuid               NOT NULL FK -> books(id) ON DELETE CASCADE
+  name         text               NOT NULL
+  direction    category_direction NOT NULL
+  account_id   uuid               NOT NULL
+  account_kind account_kind       NOT NULL
+  created_at   timestamptz        NOT NULL DEFAULT now()
+  archived_at  timestamptz        NULL
+  FK (account_id, account_kind) -> accounts(id, kind) ON DELETE RESTRICT
+  CHECK ((direction = 'income'  AND account_kind = 'income')
+      OR (direction = 'expense' AND account_kind = 'expense'))
+  UNIQUE INDEX (book_id, lower(name), direction)
+
+entries
+  id              uuid PK
+  book_id         uuid        NOT NULL FK -> books(id) ON DELETE CASCADE
+  entry_date      date        NOT NULL
+  description     text        NOT NULL
+  kind            entry_kind  NOT NULL
+  counterparty_id uuid        NULL FK -> counterparties(id) ON DELETE RESTRICT
+  note            text        NULL
+  created_by      uuid        NOT NULL FK -> profiles(id)
+  created_at      timestamptz NOT NULL DEFAULT now()
+  created_xid     xid8        NOT NULL DEFAULT pg_current_xact_id()
+  reverses        uuid        NULL FK -> entries(id)
+  reversed_by     uuid        NULL FK -> entries(id)
+  CHECK (kind NOT IN ('lend','borrow','repayment_in','repayment_out')
+         OR counterparty_id IS NOT NULL)
+  UNIQUE (reverses)      -- one entry reverses at most one entry
+  UNIQUE (reversed_by)   -- an entry is reversed at most once
+  UNIQUE (id, book_id)   -- supports the postings composite FK
+  INDEX (book_id, entry_date DESC), INDEX (counterparty_id)
+
+postings
+  id           uuid PK
+  entry_id     uuid    NOT NULL
+  account_id   uuid    NOT NULL
+  book_id      uuid    NOT NULL   -- denormalised so cross-book postings are impossible
+  amount_minor bigint  NOT NULL CHECK (amount_minor <> 0)
+  currency     char(3) NOT NULL
+  FK (entry_id, book_id)   -> entries(id, book_id)  ON DELETE CASCADE
+  FK (account_id, book_id) -> accounts(id, book_id) ON DELETE RESTRICT
+  INDEX (entry_id), INDEX (account_id)
+
+attachments
+  id           uuid PK
+  entry_id     uuid        NOT NULL FK -> entries(id) ON DELETE CASCADE
+  storage_path text        NOT NULL UNIQUE
+  mime         text        NOT NULL
+  byte_size    bigint      NULL
+  uploaded_at  timestamptz NOT NULL DEFAULT now()
+
+lent_items
+  id              uuid PK
+  book_id         uuid             NOT NULL FK -> books(id) ON DELETE CASCADE
+  counterparty_id uuid             NOT NULL FK -> counterparties(id) ON DELETE RESTRICT
+  name            text             NOT NULL
+  description     text             NULL
+  lent_on         date             NOT NULL
+  due_on          date             NULL
+  returned_on     date             NULL
+  status          lent_item_status NOT NULL DEFAULT 'out'
+  note            text             NULL
+  created_at      timestamptz      NOT NULL DEFAULT now()
+  CHECK ((status = 'returned') = (returned_on IS NOT NULL))
+  -- deliberately has no amount and no postings: valuables are not money
+```
+
+## Sign convention
+Positive amount_minor = DEBIT. Negative = CREDIT. Each entry sums to zero,
+checked per currency.
+
+By account kind, a positive posting means:
+
+```
+  asset      +  more cash held, or more owed TO you
+  liability  +  less that you owe
+  income     +  (income is credited, so income postings are negative)
+  expense    +  more spent
+  equity     +  (equity is credited, so equity postings are negative)
+```
+
+## One account per counterparty
+Each counterparty gets exactly one account, kind 'asset'. Its balance carries the
+direction: positive means they owe you, negative means you owe them. Do not create
+separate receivable and payable accounts per person.
+
+## Posting recipes
+`cash` below is whichever asset account the user picked (cash or bank).
+`CP` is the counterparty's asset account.
+
+```
+  money_in       €100 income        cash +100 ,  income_account  -100
+  money_out      €20 expense        expense_account +20 ,  cash -20
+  lend           lend Tom €50       CP +50 ,  cash -50
+  borrow         borrow €50 Tom     cash +50 ,  CP -50
+  repayment_in   Tom repays €30     cash +30 ,  CP -30
+  repayment_out  you repay €30      CP +30 ,  cash -30
+  transfer       cash->bank €100    bank +100 ,  cash -100
+  adjustment     opening balance    target +/-X ,  opening_balance or owner_equity -/+X
+```
+
+Note `borrow` and `repayment_in` produce the same posting shape, as do `lend` and
+`repayment_out`. The `entry_kind` column carries the semantic difference and the UI
+reads it. That is intended; do not try to merge them.
+
+## Database rules (enforce in Postgres, not only in the client)
+1. BALANCE. A deferred constraint trigger, evaluated at COMMIT, requires for every
+   entry: at least two postings, and SUM(amount_minor) = 0 for each currency
+   present on that entry. The trigger must fire from BOTH `entries` and `postings`,
+   so an entry committed with no postings at all is rejected.
+2. APPEND-ONLY. No UPDATE and no DELETE on `postings`, ever. No DELETE on `entries`.
+   UPDATE on `entries` is permitted only for the `reversed_by` column and only when
+   its current value is NULL — write-once. Every other column update is rejected.
+3. NO LATE POSTINGS. A posting may be inserted only in the same transaction that
+   created its parent entry. Enforce with a BEFORE INSERT trigger on `postings`
+   comparing `entries.created_xid` to `pg_current_xact_id()`. `created_xid` and
+   `created_at` are not client-settable; force them in a trigger. If xid8 proves
+   awkward, fall back to requiring `entries.created_at >= transaction_timestamp()`
+   and say so in your report.
+4. CORRECTIONS. An edit or delete in the UI is a reverse-and-repost performed in one
+   transaction: insert a reversing entry whose postings are the exact negation of
+   the original's, set `reverses` on it, set `reversed_by` on the original, and for
+   an edit insert the replacement entry too. A reversing entry must be in the same
+   book as the entry it reverses.
+5. RLS. Enabled on every table, deny by default, no table readable without a policy.
+   profiles: id = auth.uid(). books: owner_id = auth.uid(). Every other table scopes
+   through its book_id to books.owner_id = auth.uid(); entries and postings can use
+   their own book_id column directly. attachments scope through entry_id -> entries.
+6. VIEWS. Created with security_invoker = true so they respect RLS.
+7. TAX DATA. Rates, thresholds and jurisdiction-specific figures live in a data table
+   with effective dates, never in code. v1 ships with none of them.
+8. BOOK SEPARATION. Personal and FIE money never mix in one entry. Cross-book
+   movement, when it exists, is two entries through a clearing account. This is
+   already enforced structurally by the postings composite foreign keys
+   (entry_id, book_id) and (account_id, book_id); it needs no further trigger.
+
+## Views
+
+```
+v_account_balances(book_id, account_id, account_name, kind, currency, balance_minor)
+v_counterparty_balances(book_id, counterparty_id, name, currency, balance_minor)
+    positive = they owe the user; negative = the user owes them
+v_cashbook_year_summary(book_id, fiscal_year, currency,
+                        income_minor, expense_minor, net_minor)
+    cash basis, bucketed by entry_date using books.fiscal_year_start_month
+    (default 1 = calendar year)
+```
+
+Never filter reversed entries out of the views. A reversal's postings are the exact
+negation of the original's, so the arithmetic already nets to the correct figure;
+filtering would double-count. Never store a computed balance or total anywhere.
+
+## Typed data layer (src/lib/ledger)
+These functions are the ONLY way the app writes to the ledger. Screens must never
+construct postings. Each takes plain arguments (amount in minor units, currency,
+counterparty, category, date, description) and writes entry + postings in one
+transaction via a Postgres RPC:
+  recordMoneyIn, recordMoneyOut, recordLend, recordBorrow,
+  recordRepayment, reverseEntry
+Plus money helpers for parsing and formatting minor units. No floats anywhere.
+
+## v1 screens
+1. Home — "People owe you €X / you owe €Y" and "This year: in / out / net". One
+   large Add button.
+2. Add — sheet with five shapes: Money in, Money out, Lent, Borrowed, Repayment.
+   Amount keypad opens focused; who/what second; date defaults to today.
+3. People — balances list; tap for a running statement; "Remind" opens a WhatsApp
+   or SMS deep link with prefilled text. No messaging API, no backend.
+4. Items — lent valuables and status.
+5. Year — choose a year, see closing figures, export CSV and PDF.
+6. Settings — currency, categories, export all my data, delete my account.
+   Both of those last two must actually work; they are GDPR obligations, not v2.
+
+## Explicitly NOT in v1
+OÜ / company books and any company UI, bank feeds or statement import, receipt OCR,
+Estonian tax-line or Form E mapping, FX conversion between currencies, shared or
+collaborative books, recurring entries, chat-bot entry, push notifications, budgets,
+invoicing, multi-book transfers.
+Do not build these and do not scaffold toward them beyond the schema above.
+
+## Before stating any Estonian tax figure
+Verify it against a current official source. Never state one from memory.
+
+## Amendments
+Accepted after the first build slice. Where an amendment conflicts with a section
+above, the amendment wins.
+
+A. WRITE PATH LOCKDOWN. Revoke INSERT, UPDATE and DELETE on entries and postings
+   from the `authenticated` role. All ledger writes go through SECURITY DEFINER
+   RPCs, which become the only write path. Each RPC validates that the postings it
+   builds match the entry_kind it is given, so a 'lend' with income postings is
+   impossible even for a user calling the API directly against their own book.
+   Keep RLS on both tables for reads.
+
+B. NEW USER BOOTSTRAP. A trigger on auth.users insert creates the profile, a
+   'personal' book and a 'fie' book, the default accounts (cash, bank,
+   opening_balance, owner_equity) in each, and a small starter set of categories.
+   A new sign-up must land on a usable app, not an empty one.
+
+C. OPENING BALANCES. Add recordOpeningBalance to the ledger layer: "Tom already
+   owes me €200" posts CP +200 / opening_balance -200, and must not touch cash.
+   Every user starts with existing debts, so this is v1, not later.
+
+D. WRITE-OFF. Add recordWriteOff for forgiving a loan: CP -X against an expense
+   account (create a system 'bad_debt' expense account in the bootstrap).
+
+E. EDIT. Add editEntry, performing reverse-and-repost in one transaction: reverse
+   the original, insert the replacement, link all three. The UI's "Edit" and
+   "Delete" both route through this and reverseEntry. No screen may do it by hand.
+
+F. SIGN-IN. Replace the magic link with a six-digit email OTP. Supabase supports
+   this; magic links break on an installed iOS PWA because the link opens in Safari
+   and the session never reaches the home-screen app.
+
+G. PERIOD LOCKING. Add books.locked_through_date (date, nullable) and a trigger
+   rejecting any entry whose entry_date is on or before it. A reversal normally
+   takes the original's entry_date, but when that date falls in a locked period the
+   reversal is dated today instead, and the entry carries the original's date in its
+   note or a dedicated column so the audit trail stays readable. There is a test for
+   exactly this case. The Year screen gets a "Lock this year" action after export;
+   that UI can come in a later slice, the rule goes in now.
+
+H. ACCOUNT DELETION. Append-only blocks the cascade, so deletion is a deliberate
+   purge: a SECURITY DEFINER function that sets a session flag the append-only
+   triggers respect, then hard-deletes one owner's books, ledger, counterparties,
+   items, attachments, storage objects and profile. It must be callable only for the
+   caller's own account. The UI forces a full data export before the purge runs,
+   because the user's own record-retention obligations are theirs to meet and we are
+   destroying their only copy. Before writing any user-facing copy about retention,
+   verify the actual Estonian requirement for an FIE against an official source — do
+   not state a number from memory. The code does not wait on that.
+
+I. RECEIPT STORAGE. Create the Supabase Storage bucket and its access policies so
+   an attachment row can only ever point at an object its owner may read. Upload UI
+   comes later; the bucket and policies land now.
+
+J. ZERO-BALANCE PEOPLE. The balance views correctly exclude entities with no
+   postings, but the People screen must still list everyone. Query counterparties
+   and left-join the view. Do NOT "fix" the view to include them.
