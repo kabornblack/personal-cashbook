@@ -30,8 +30,8 @@ npm run dev             # http://localhost:5173
 Sign in with `test@cashbook.local`. The app emails a six-digit code; no real mail
 is sent, so read it in the local inbox at <http://127.0.0.1:54324>.
 
-Any other address works too: signing up creates a profile, a Personal and an FIE
-book, the built-in accounts and starter categories.
+Any other address works too: signing up creates a profile and a Personal and an
+FIE book. Every new book gets its built-in accounts and starter categories.
 
 ## Everyday commands
 
@@ -64,6 +64,9 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0008_new_user_bootstrap      what a new sign-up gets
   0009_receipt_storage         private `receipts` bucket and attachment rules
   0010_account_purge           purge_my_account()
+  0011_write_off_equity_and_source_documents
+  0012_book_defaults           accounts and categories for every new book
+  0013_year_summary_prior_periods
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
@@ -85,7 +88,9 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
   view, which has no row for someone with no postings. Do not "fix" the view.
 - The ledger RPCs are `SECURITY DEFINER`, so RLS does not protect anything inside
   them. A new one must check ownership itself and set `search_path = ''`.
-- `purgeAccount` may only be offered after the user has taken a full export.
+- `purgeAccount` may only be offered after the user has taken a full export, next
+  to `RETENTION_WARNING`. It is safe to call again after a failure.
+- Every export must include `source_doc_ref`, entry date, amounts and description.
 
 ## Before deploying to a hosted Supabase project
 
@@ -102,9 +107,9 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 
 - No screen yet for export, account deletion, period locking or receipt upload.
 - No write path for `transfer`, or for the opening balance of cash and bank.
-- Only the user's two sign-up books get the built-in accounts. A book created
-  later cannot record opening balances or write-offs until they are added.
-- A lock can be moved back or removed by the book's owner.
+- A lock can be moved back or removed by the book's owner. It guards against
+  accident, not tampering.
+- Entries have no sequential number yet.
 
 ## How the project was created
 

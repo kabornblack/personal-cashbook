@@ -333,3 +333,46 @@ I. RECEIPT STORAGE. Create the Supabase Storage bucket and its access policies s
 J. ZERO-BALANCE PEOPLE. The balance views correctly exclude entities with no
    postings, but the People screen must still list everyone. Query counterparties
    and left-join the view. Do NOT "fix" the view to include them.
+
+## Slice 2 decisions
+Accepted after the amendments. Where one conflicts with anything above, it wins.
+
+K. WRITE-OFF IS EQUITY (replaces D's expense account). recordWriteOff posts CP -X
+   against an EQUITY account with system_key 'write_off', created with every book.
+   Under cash basis the income was never recognised, so there is no deduction to
+   take, and no view filters anything. Writing off more than is owed is refused.
+   System keys are now 'cash'|'bank'|'opening_balance'|'owner_equity'|'write_off'.
+
+L. DEFAULTS BELONG TO BOOKS (replaces that part of B). A trigger on `books` insert
+   creates the built-in accounts and the starter categories for the book's kind
+   ('company' gets accounts only). Sign-up creates the profile and two books.
+
+M. PRIOR-PERIOD CORRECTIONS. v_cashbook_year_summary also has
+   prior_period_income_minor, prior_period_expense_minor and
+   prior_period_net_minor: the parts of the year's totals that correct
+   transactions belonging to an earlier fiscal year. Totals include them. The Year
+   screen shows "includes EUR X of prior-year adjustments". Moving a wrongly dated
+   entry while its year is still open is not a prior-period correction.
+
+N. WHAT THE PERIOD LOCK IS FOR. The lock guards against accident, not tampering.
+   The book's owner can move it back or remove it. Never describe it to users as
+   proof that records are unchanged.
+
+O. PURGE IS RESUMABLE. Receipts are removed first and the auth user is deleted
+   last. Running purgeAccount again after any partial failure completes it.
+   Export-first is a gate in the UI only, not enforced in the database.
+
+P. SOURCE DOCUMENT. entries.source_doc_ref (text, nullable) names the document an
+   entry rests on. Every ledger function accepts it, a reversal copies the
+   original's unless given another, and EVERY export must include it, together
+   with the entry date, amounts and description. Official guidance asks for the
+   document's name and number, so UI copy should ask for both.
+
+Q. RECORD RETENTION. Per Estonian Tax and Customs Board guidance (Accounting Act
+   § 12): source documents, registers and contracts are kept seven years from the
+   end of the financial year in which the transaction was recorded. This is the
+   user's own obligation, and account-deletion copy says so (RETENTION_WARNING in
+   src/lib/account.ts). Do not claim the export satisfies any legal requirement.
+
+R. CI. Every push to main and every pull request runs typecheck, build and the
+   full test suite against a Supabase stack. Any failure fails the build.
