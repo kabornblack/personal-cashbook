@@ -1,0 +1,23 @@
+node_modules/
+dist/
+dev-dist/
+*.log
+
+# Environment files: .env.example (names only) is the one exception
+.env
+.env.local
+.env.*
+!.env.example
+
+# Key material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+signing_keys.json
+service-account*.json
+
+# Supabase CLI state
+supabase/.temp/
+supabase/.branches/
