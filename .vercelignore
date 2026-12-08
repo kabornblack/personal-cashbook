@@ -1,0 +1,7 @@
+# `vercel` uploads the working folder. No local secrets may go with it.
+.env
+.env.*
+node_modules
+dist
+supabase/.temp
+supabase/.branches

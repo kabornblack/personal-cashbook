@@ -85,7 +85,7 @@ src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
 src/lib/signIn.ts      two-step sign-in that survives a restart
 src/App.tsx            smoke UI: code sign-in (SignIn.tsx) and one page
-scripts/               env writer and seed
+scripts/               env writer, seed and hosted schema check
 tests/                 API tests; tests/sql/ runs against Postgres directly
 ```
 
@@ -108,45 +108,78 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 
 ## Deploying (hosted Supabase and Vercel)
 
-Not done yet, so the hosted steps below are untested.
+**Not deployed yet.** The hosted steps are untested. Creating the project was
+refused on 2026-12-08 because the account already had two active free projects
+([limit](https://supabase.com/docs/guides/platform/billing-on-supabase); paused
+ones do not count).
 
-### What you need first
-
-- **A Supabase project slot.** The Free plan allows two projects per user; paused
-  ones do not count
-  ([billing](https://supabase.com/docs/guides/platform/billing-on-supabase)).
-- **An SMTP provider** (Resend, Postmark, Brevo, SES and so on), or a paid plan.
-  On the Free plan, projects created since 3 June 2026 cannot edit the auth email
-  templates while using Supabase's built-in mailer
-  ([changelog](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)).
-  That mailer also only delivers to your team's addresses, a few messages an hour
-  ([SMTP docs](https://supabase.com/docs/guides/auth/auth-smtp)). Without one of
-  these there is no six-digit code to send.
-
-### Supabase
-
-1. Create a project in an EU region. Keep the database password out of the repo.
-2. Apply the schema:
-   ```sh
-   supabase link --project-ref <project-ref>
-   supabase db push
-   ```
-   Do **not** run `supabase config push`: `config.toml` holds local URLs and a
-   raised sign-in rate limit meant for tests.
-3. Authentication, SMTP settings: enter your provider's host, port, user, password
-   and sender address.
-4. Authentication, email templates: set **both** *Magic Link* and *Confirm signup*
-   to the content of `supabase/templates/otp.html`, so they send `{{ .Token }}`
-   and no link. A new address gets *Confirm signup*, a known one *Magic Link*.
-   Subject for both: `Your Cashbook code`.
-5. Authentication, email provider: OTP length **6** (the app accepts exactly six),
-   expiry 600 seconds.
-6. Authentication, URL configuration: set the Site URL to the Vercel URL.
-
-### Vercel
+### 1. Project and schema
 
 ```sh
-vercel link
+supabase projects create cashbook --org-id <org-id> --region eu-north-1 --db-password <password>
+supabase link --project-ref <project-ref>
+supabase db push
+```
+
+Keep the password in `.env.hosted` (gitignored, and excluded from Vercel uploads
+by `.vercelignore`). Do **not** run `supabase config push`: `config.toml` holds
+local URLs and a raised sign-in rate limit meant for tests.
+
+Then check the hosted schema against local. Add `HOSTED_DB_URL=` (the connection
+string from the dashboard's **Connect** button) to `.env.hosted` and run, with the
+local stack started:
+
+```sh
+node --env-file=.env.local --env-file=.env.hosted scripts/schema-check.ts
+```
+
+It compares columns, constraints, indexes, triggers, functions, views, RLS,
+policies, privileges, the receipts bucket and the applied migrations.
+
+### 2. Email through Resend
+
+Needed because a Free project cannot edit auth email templates while it uses
+Supabase's own mailer
+([changelog](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)).
+
+In Resend, create an API key. **Type it only into the Supabase dashboard**, never
+into this repository or a chat. In the project dashboard, **Authentication**,
+then **Email** under *Notifications*, then **SMTP Settings**
+(`https://supabase.com/dashboard/project/<project-ref>/auth/smtp`), enable custom
+SMTP and fill in:
+
+| Field | Value |
+|---|---|
+| Sender email | `onboarding@resend.dev` |
+| Sender name | `Cashbook` |
+| Host | `smtp.resend.com` |
+| Port | `465` |
+| Username | `resend` |
+| Password | your Resend API key |
+
+Source: [Resend's Supabase guide](https://resend.com/docs/send-with-supabase-smtp).
+
+**Without a verified domain, mail reaches only your own address**: the one your
+Resend account is registered with
+([why](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)).
+Sending to anyone else will require verifying a domain in Resend and changing the
+sender email to an address on it.
+
+### 3. The six-digit code
+
+- **Templates** (`.../auth/templates`): set **both** *Magic Link* and *Confirm
+  signup*. Subject `Your Cashbook code`; body, the content of
+  `supabase/templates/otp.html`. It uses `{{ .Token }}` and has no link. A new
+  address gets *Confirm signup*, a known one *Magic Link*.
+- **Email provider** (*Sign In / Providers*, *Email*): OTP length **6** (the app
+  accepts exactly six), expiry **600** seconds (the app assumes this), sign-ups on,
+  *Confirm email* on.
+- **URL configuration**: Site URL = the Vercel production URL.
+
+### 4. Vercel
+
+```sh
+vercel link                 # new project: cashbook
 vercel env add VITE_SUPABASE_URL production
 vercel env add VITE_SUPABASE_ANON_KEY production
 vercel --prod
@@ -158,31 +191,58 @@ vercel --prod
 | `VITE_SUPABASE_ANON_KEY` | Vercel | the anon (publishable) key; public by design |
 | `SUPABASE_SERVICE_ROLE_KEY` | local tests only | **never** set it in Vercel or commit it |
 | `SUPABASE_DB_URL` | local tests only | not needed by the app |
+| `HOSTED_DB_URL` | `.env.hosted` only | for the schema check; contains the password |
 
 `VITE_` values are built into the bundle, so redeploy after changing one. Check
-that the URL opens without a Vercel login, or the phone cannot use it.
+that the URL opens in a private window without a Vercel login.
 
-### iPhone test of the sign-in code
+## If the live URL stops working: paused project
 
-The question: can the code be read in Mail and typed into the app after it has
-been added to the home screen?
+A free Supabase project is
+[paused after about a week of low activity](https://supabase.com/docs/guides/platform/free-project-pausing).
+The page still loads from Vercel (or the installed app's cache), but sign-in and
+data fail. That is not a bug. A warning email arrives before the pause.
 
-1. In **Safari**, open the production URL. Do not sign in there.
-2. Share, **Add to Home Screen**, Add.
-3. Open Cashbook from the home screen. It should have no Safari address bar.
-4. Enter your email, tap **Email me a code**. For a new address it says there is
-   no account; tap **Create an account for ...**.
-5. Switch to Mail. Check the message shows six digits and no link.
-6. Switch back to Cashbook. **Pass:** the code field is still there. **Fail:** the
-   app has restarted on the email step.
-7. Type or paste the code (note whether iOS offers it above the keyboard), tap
-   **Sign in**. **Pass:** the People and year page appears.
-8. Swipe the app away and reopen it. **Pass:** still signed in.
-9. Repeat 4 to 7 after Sign out, staying in Mail for a few minutes first, with Low
-   Power Mode on. iOS is then more likely to discard the app in the background.
+To resume: open <https://supabase.com/dashboard/organizations>, choose the
+organisation, then the project, then **Resume project**. Wait until it shows as
+healthy. A paused project can be restored for up to a year. Resuming needs a free
+slot, so it can be refused while two other free projects are active.
 
-The app keeps the pending address and the code's expiry in `localStorage`, so it
-should return to the code field even after being closed completely.
+## iPhone test of the sign-in code
+
+Needs the deployed URL, and your Resend account's email address.
+
+1. In **Safari**, open the URL. Do not sign in there.
+2. Tap **Share**, **Add to Home Screen**, **Add**.
+3. Open Cashbook from the home screen. **Pass:** no Safari address bar.
+4. Type your email, tap **Email me a code**. The first time it says *No account
+   for that address*: tap **Create an account for ...**.
+   **Pass:** a *Six-digit code* field and *It works until* a time.
+5. Switch to Mail (swipe up, do not close Cashbook). **Pass:** the message shows
+   six digits and no link. Memorise or copy them.
+6. Switch back to Cashbook.
+   **Pass:** the code field is there with your address above it.
+   **Fail:** it is on the email step, blank, or open in Safari.
+7. Enter the code, tap **Sign in**. **Pass:** the Cashbook page with your books.
+   Note whether iOS offered the code above the keyboard (nice, not required).
+8. Swipe Cashbook away and reopen. **Pass:** still signed in.
+9. Tap **Sign out**. Ask for a new code. Now **swipe Cashbook away completely**,
+   open Mail, then reopen Cashbook from the home screen.
+   **Pass:** it opens on the code field and that code works.
+   **Fail:** it opens on the email step.
+10. Ask for another code, wait more than 10 minutes, reopen. **Pass:** the email
+    step with your address and *That code has expired*.
+11. Type a misspelled address. **Pass:** *No account for that address*, and nothing
+    happens unless you tap the create button.
+
+**What passing proves:** on your phone and iOS version, in an installed app, a
+code read in Mail can be entered and gives a session that persists, including
+after the app is closed completely.
+
+**What it does not prove:** other iPhones, iOS versions or Android; delivery to
+any address but yours, or whether mail lands in spam for others; staying signed in
+after days or weeks unused; anything offline; behaviour with Private Relay or
+other mail apps you did not try.
 
 ## Known gaps
 
