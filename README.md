@@ -102,16 +102,82 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
   to `RETENTION_WARNING`. It is safe to call again after a failure.
 - Every export must include `source_doc_ref`, entry date, amounts and description.
 
-## Before deploying to a hosted Supabase project
+## Deploying (hosted Supabase and Vercel)
 
-`supabase/config.toml` configures the **local** stack. On the hosted project:
+Not done yet, so the hosted steps below are untested.
 
-- Set the **Magic Link** and **Confirm signup** email templates to the content of
-  `supabase/templates/otp.html`, so they send `{{ .Token }}` and no link.
-- Set OTP length 6 and a short expiry (600 seconds here).
-- Do not carry over the raised sign-in rate limit used for tests. Do not run
-  `supabase config push` without reviewing it.
-- Configure a real SMTP sender.
+### What you need first
+
+- **A Supabase project slot.** The Free plan allows two projects per user; paused
+  ones do not count
+  ([billing](https://supabase.com/docs/guides/platform/billing-on-supabase)).
+- **An SMTP provider** (Resend, Postmark, Brevo, SES and so on), or a paid plan.
+  On the Free plan, projects created since 3 June 2026 cannot edit the auth email
+  templates while using Supabase's built-in mailer
+  ([changelog](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)).
+  That mailer also only delivers to your team's addresses, a few messages an hour
+  ([SMTP docs](https://supabase.com/docs/guides/auth/auth-smtp)). Without one of
+  these there is no six-digit code to send.
+
+### Supabase
+
+1. Create a project in an EU region. Keep the database password out of the repo.
+2. Apply the schema:
+   ```sh
+   supabase link --project-ref <project-ref>
+   supabase db push
+   ```
+   Do **not** run `supabase config push`: `config.toml` holds local URLs and a
+   raised sign-in rate limit meant for tests.
+3. Authentication, SMTP settings: enter your provider's host, port, user, password
+   and sender address.
+4. Authentication, email templates: set **both** *Magic Link* and *Confirm signup*
+   to the content of `supabase/templates/otp.html`, so they send `{{ .Token }}`
+   and no link. A new address gets *Confirm signup*, a known one *Magic Link*.
+   Subject for both: `Your Cashbook code`.
+5. Authentication, email provider: OTP length **6** (the app accepts exactly six),
+   expiry 600 seconds.
+6. Authentication, URL configuration: set the Site URL to the Vercel URL.
+
+### Vercel
+
+```sh
+vercel link
+vercel env add VITE_SUPABASE_URL production
+vercel env add VITE_SUPABASE_ANON_KEY production
+vercel --prod
+```
+
+| Variable | Where it goes | Value |
+|---|---|---|
+| `VITE_SUPABASE_URL` | Vercel | `https://<project-ref>.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | Vercel | the anon (publishable) key; public by design |
+| `SUPABASE_SERVICE_ROLE_KEY` | local tests only | **never** set it in Vercel or commit it |
+| `SUPABASE_DB_URL` | local tests only | not needed by the app |
+
+`VITE_` values are built into the bundle, so redeploy after changing one. Check
+that the URL opens without a Vercel login, or the phone cannot use it.
+
+### iPhone test of the sign-in code
+
+The question: can the code be read in Mail and typed into the app after it has
+been added to the home screen?
+
+1. In **Safari**, open the production URL. Do not sign in there.
+2. Share, **Add to Home Screen**, Add.
+3. Open Cashbook from the home screen. It should have no Safari address bar.
+4. Enter your email, tap **Email me a code**.
+5. Switch to Mail. Check the message shows six digits and no link.
+6. Switch back to Cashbook. **Pass:** the code field is still there. **Fail:** the
+   app has restarted on the email step.
+7. Type or paste the code (note whether iOS offers it above the keyboard), tap
+   **Sign in**. **Pass:** the People and year page appears.
+8. Swipe the app away and reopen it. **Pass:** still signed in.
+9. Repeat 4 to 7 after Sign out, staying in Mail for a few minutes first, with Low
+   Power Mode on. iOS is then more likely to discard the app in the background.
+
+The app keeps "a code was sent" only in memory, so a restart at step 6 returns to
+the email step. If that happens, report it as a failure of this test.
 
 ## Known gaps
 
