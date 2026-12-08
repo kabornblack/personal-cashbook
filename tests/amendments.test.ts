@@ -861,4 +861,133 @@ describe('source document reference', () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+describe('entry numbers', () => {
+  const numbers = async (bookId: string) =>
+    (
+      await pool.query(
+        'select entry_number::int n from entries where book_id = $1 order by entry_number',
+        [bookId],
+      )
+    ).rows.map((r) => r.n as number)
+  const counter = async (bookId: string) =>
+    (await pool.query('select last_entry_number::int n from books where id = $1', [bookId]))
+      .rows[0].n as number
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
+  const numberOf = async (id: string) => (await entryById(user.client, id)).entry_number
+
+  it('counts from 1 in each book, and numbers reversals and replacements too', async () => {
+    const [b, other] = [await createBook(user), await createBook(user)]
+    const lent = { ...args(b, 100n), counterpartyId: b.tom.id }
+    const first = await recordLend(user.client, lent)
+    const reversal = await reverseEntry(user.client, first)
+    const second = await recordLend(user.client, lent)
+    const { reversalId, replacementId } = await editEntry(user.client, second, {
+      ...lent,
+      type: 'lend',
+    })
+    const ids = [first, reversal, second, reversalId, replacementId]
+    expect(await Promise.all(ids.map(numberOf))).toEqual(upTo(5))
+    expect(await counter(b.id)).toBe(5)
+
+    await recordLend(user.client, { ...args(other, 1n), counterpartyId: other.tom.id })
+    expect(await numbers(other.id)).toEqual([1])
+  })
+
+  it('numbers in the order recorded, not by entry date', async () => {
+    const b = await createBook(user)
+    const tom = { counterpartyId: b.tom.id }
+    await recordLend(user.client, { ...args(b, 1n, '2026-06-01'), ...tom })
+    const backdated = await recordLend(user.client, { ...args(b, 1n, '2026-01-01'), ...tom })
+    expect(await numberOf(backdated)).toBe(2)
+  })
+
+  it('leaves no gap when a write is refused or rolled back', async () => {
+    const b = await createBook(user)
+    const tom = { counterpartyId: b.tom.id }
+    const first = await recordLend(user.client, { ...args(b, 100n), ...tom })
+    await expect(recordWriteOff(user.client, { ...args(b, 101n), ...tom })).rejects.toThrow()
+    await expect(
+      editEntry(user.client, first, { ...args(b, 0n), ...tom, type: 'lend' }),
+    ).rejects.toThrow()
+    // Numbered on insert, then rejected at COMMIT for having no postings.
+    await expect(
+      transaction(async (q) => {
+        await q(
+          `insert into entries (book_id,entry_date,description,kind,created_by)
+           values ($1,'2026-04-10','no postings','transfer',$2)`,
+          [b.id, user.id],
+        )
+      }),
+    ).rejects.toThrow()
+    await recordLend(user.client, { ...args(b, 1n), ...tom })
+    expect(await numbers(b.id)).toEqual([1, 2])
+    expect(await counter(b.id)).toBe(2)
+  })
+
+  it('stays gapless, without deadlocks, under simultaneous writes', async () => {
+    const b = await createBook(user)
+    const tom = { counterpartyId: b.tom.id }
+    const seeded = await Promise.all(
+      upTo(4).map(() => recordLend(user.client, { ...args(b, 1_000n), ...tom })),
+    )
+    // Loans and write-offs of one person, reversals and an edit, all at once.
+    await Promise.all([
+      ...upTo(5).map(() => recordLend(user.client, { ...args(b, 10n), ...tom })),
+      ...upTo(5).map(() => recordWriteOff(user.client, { ...args(b, 1n), ...tom })),
+      reverseEntry(user.client, seeded[0]!),
+      reverseEntry(user.client, seeded[1]!),
+      editEntry(user.client, seeded[2]!, { ...args(b, 900n), ...tom, type: 'lend' }),
+    ])
+    // 4 + 5 + 5 + 2 reversals + 2 for the edit.
+    expect(await numbers(b.id)).toEqual(upTo(18))
+    expect(await counter(b.id)).toBe(18)
+  })
+
+  it('cannot be chosen or changed by anyone using the app', async () => {
+    const b = await createBook(user)
+    const id = await recordLend(user.client, { ...args(b, 1n), counterpartyId: b.tom.id })
+
+    // Even a direct insert by the database owner is renumbered.
+    const forced = await transaction(async (q) => {
+      const { rows } = await q(
+        `insert into entries (book_id,entry_date,description,kind,created_by,entry_number)
+         values ($1,'2026-04-10','x','transfer',$2,999) returning id, entry_number::int n`,
+        [b.id, user.id],
+      )
+      await insertPosting(q, b, rows[0].id, b.cash, 1)
+      await insertPosting(q, b, rows[0].id, b.bank, -1)
+      return rows[0].n
+    })
+    expect(forced).toBe(2)
+
+    await expect(
+      pool.query('update entries set entry_number = 7 where id = $1', [id]),
+    ).rejects.toThrow(/only permitted change/)
+    for (const value of [0, 1, 3, 100]) {
+      const { error } = await user.client
+        .from('books')
+        .update({ last_entry_number: value })
+        .eq('id', b.id)
+      expect(error?.message, String(value)).toMatch(/cannot be set by hand/)
+    }
+    // Other changes to a book still work, and a new book cannot start elsewhere.
+    must(await user.client.from('books').update({ name: 'Renamed' }).eq('id', b.id).select())
+    const created = must(
+      await user.client
+        .from('books')
+        .insert({
+          owner_id: user.id,
+          kind: 'fie',
+          name: 'Jumped',
+          base_currency: 'EUR',
+          last_entry_number: 500,
+        })
+        .select('last_entry_number')
+        .single(),
+    )
+    expect(created.last_entry_number).toBe(0)
+  })
+})
+
 afterAll(() => pool.end())

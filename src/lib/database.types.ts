@@ -132,6 +132,7 @@ export type Database = {
           fiscal_year_start_month: number
           id: string
           kind: Database["public"]["Enums"]["book_kind"]
+          last_entry_number: number
           locked_through_date: string | null
           name: string
           owner_id: string
@@ -143,6 +144,7 @@ export type Database = {
           fiscal_year_start_month?: number
           id?: string
           kind: Database["public"]["Enums"]["book_kind"]
+          last_entry_number?: number
           locked_through_date?: string | null
           name: string
           owner_id: string
@@ -154,6 +156,7 @@ export type Database = {
           fiscal_year_start_month?: number
           id?: string
           kind?: Database["public"]["Enums"]["book_kind"]
+          last_entry_number?: number
           locked_through_date?: string | null
           name?: string
           owner_id?: string
@@ -284,6 +287,7 @@ export type Database = {
           created_xid: unknown
           description: string
           entry_date: string
+          entry_number: number
           id: string
           kind: Database["public"]["Enums"]["entry_kind"]
           note: string | null
@@ -300,6 +304,7 @@ export type Database = {
           created_xid?: unknown
           description: string
           entry_date: string
+          entry_number?: number
           id?: string
           kind: Database["public"]["Enums"]["entry_kind"]
           note?: string | null
@@ -316,6 +321,7 @@ export type Database = {
           created_xid?: unknown
           description?: string
           entry_date?: string
+          entry_number?: number
           id?: string
           kind?: Database["public"]["Enums"]["entry_kind"]
           note?: string | null

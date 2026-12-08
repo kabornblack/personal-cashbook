@@ -26,7 +26,7 @@ if (!['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
   throw new Error('Refusing to seed: this script only runs against a local Supabase stack')
 }
 const email = process.env['SEED_EMAIL'] || 'test@cashbook.local'
-// Used once below; sign in to the app with a magic link.
+// Used once below; sign in to the app with an emailed code.
 const password = randomUUID()
 
 const options = { auth: { persistSession: false, autoRefreshToken: false } }
@@ -104,15 +104,14 @@ const base = { currency: 'EUR' }
 const own = { ...base, bookId: personal.id, cashAccountId: personal.cash }
 const biz = { ...base, bookId: fie.id, cashAccountId: fie.bank }
 
-// Money in and out
+// Recorded oldest first, so entry numbers run in date order.
 await recordMoneyIn(client, { ...own, amountMinor: eur('1500'), date: daysAgo(20), description: 'Salary', categoryId: salary })
 await recordMoneyOut(client, { ...own, amountMinor: eur('42.35'), date: daysAgo(12), description: 'Food shop', categoryId: groceries })
 await recordMoneyIn(client, { ...biz, amountMinor: eur('800'), date: daysAgo(10), description: 'Customer payment', categoryId: sales })
-await recordMoneyOut(client, { ...biz, amountMinor: eur('20'), date: daysAgo(8), description: 'Fuel', categoryId: fuel })
 
-// Lend, then a partial repayment: Tom still owes 20.00
+// Lend, later a partial repayment: Tom still owes 20.00
 await recordLend(client, { ...own, amountMinor: eur('50'), date: daysAgo(9), description: 'Lent to Tom', counterpartyId: tom })
-await recordRepayment(client, { ...own, direction: 'in', amountMinor: eur('30'), date: daysAgo(2), description: 'Tom paid back', counterpartyId: tom })
+await recordMoneyOut(client, { ...biz, amountMinor: eur('20'), date: daysAgo(8), description: 'Fuel', categoryId: fuel })
 
 // Borrowed: the user owes Mari 100.00
 await recordBorrow(client, { ...own, amountMinor: eur('100'), date: daysAgo(6), description: 'Borrowed from Mari', counterpartyId: mari })
@@ -120,6 +119,8 @@ await recordBorrow(client, { ...own, amountMinor: eur('100'), date: daysAgo(6), 
 // A mistake, then its reversal: Jaan nets to zero
 const mistake = await recordLend(client, { ...own, amountMinor: eur('75'), date: daysAgo(4), description: 'Lent to Jaan (entered by mistake)', counterpartyId: jaan })
 await reverseEntry(client, mistake)
+
+await recordRepayment(client, { ...own, direction: 'in', amountMinor: eur('30'), date: daysAgo(2), description: 'Tom paid back', counterpartyId: tom })
 
 console.log(`Seeded ${email}: books "Personal" and "FIE".`)
 console.log('Sign in with an emailed code; local emails appear at http://127.0.0.1:54324')
