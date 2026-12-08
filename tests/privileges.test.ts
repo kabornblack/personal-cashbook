@@ -119,6 +119,19 @@ describe('authenticated', () => {
   })
 })
 
+// Hosted projects start out granting service_role much more (see 0016).
+describe('service_role', () => {
+  it('can execute none of our functions', async () => {
+    expect(await executable('service_role')).toEqual([])
+  })
+  it('can read the views but not write through them', async () => {
+    const privileges = await relationPrivileges('service_role')
+    for (const view of Object.keys(AUTHENTICATED).filter((n) => n.startsWith('v_'))) {
+      expect(privileges[view], view).toEqual(['REFERENCES', 'SELECT', 'TRIGGER', 'TRUNCATE'])
+    }
+  })
+})
+
 it('has no sequence any signed-in or signed-out role can touch', async () => {
   const { rows } = await pool.query(
     `select c.relname, r.role from pg_class c, unnest(array['anon','authenticated','public']) r (role)
