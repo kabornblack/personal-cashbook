@@ -392,11 +392,26 @@ T. PÄEVARAAMAT. Any export that claims to be a päevaraamat must carry, for eve
    and a short explanation. We do NOT make that claim until an accountant has
    reviewed a sample.
 
-U. SIGN-IN SURVIVES A RELOAD. The pending email and the code's expiry are kept in
-   sessionStorage and restored on load. An expired code is never offered.
+U. SIGN-IN SURVIVES A RESTART. (See W for where it is kept.) The pending email and
+   the code's expiry are restored on load. An expired code is never offered.
    OTP_TTL_SECONDS in src/lib/signIn.ts must equal the server's OTP expiry.
 
-V. DELETED ACCOUNTS ARE NAMED. If the server says a session's account is gone, say
-   "This account no longer exists". If deletion was started on this device, the
-   next sign-in for that email must not silently create a new account: it says the
-   account was deleted, and only a second request creates a new one.
+V. DELETED ACCOUNTS. If the server says a stored session's account is gone, say
+   "This account no longer exists". Signing in afterwards follows X.
+
+## Slice 4 decisions
+
+W. PENDING SIGN-IN IN localStorage, not sessionStorage, which does not survive iOS
+   fully closing an installed app. Cleared on successful sign-in.
+
+X. SIGN-IN NEVER CREATES AN ACCOUNT BY ITSELF. Request the code with user creation
+   disabled. For an unknown address say "No account for that address" and offer to
+   create one as a deliberate second action. This covers typos and deleted
+   accounts alike, so nothing about a deletion is remembered on the device.
+
+Y. A PÄEVARAAMAT HAS EVERY NUMBERED ENTRY (adds to T). Any export that claims to be
+   one includes opening balances and write-offs. Non-cash entries are real
+   accounting entries, and leaving them out would create apparent gaps.
+
+Open, for an accountant, do not act on it: whether entry numbers should restart
+each year. Numbering stays continuous.

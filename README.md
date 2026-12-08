@@ -30,7 +30,8 @@ npm run dev             # http://localhost:5173
 Sign in with `test@cashbook.local`. The app emails a six-digit code; no real mail
 is sent, so read it in the local inbox at <http://127.0.0.1:54324>.
 
-Any other address works too: signing up creates a profile and a Personal and an
+For any other address the app says there is no account and offers to create one.
+Signing up creates a profile and a Personal and an
 FIE book. Every new book gets its built-in accounts and starter categories.
 
 ## Everyday commands
@@ -82,7 +83,7 @@ supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
-src/lib/signIn.ts      two-step sign-in that survives a reload
+src/lib/signIn.ts      two-step sign-in that survives a restart
 src/App.tsx            smoke UI: code sign-in (SignIn.tsx) and one page
 scripts/               env writer and seed
 tests/                 API tests; tests/sql/ runs against Postgres directly
@@ -169,7 +170,8 @@ been added to the home screen?
 1. In **Safari**, open the production URL. Do not sign in there.
 2. Share, **Add to Home Screen**, Add.
 3. Open Cashbook from the home screen. It should have no Safari address bar.
-4. Enter your email, tap **Email me a code**.
+4. Enter your email, tap **Email me a code**. For a new address it says there is
+   no account; tap **Create an account for ...**.
 5. Switch to Mail. Check the message shows six digits and no link.
 6. Switch back to Cashbook. **Pass:** the code field is still there. **Fail:** the
    app has restarted on the email step.
@@ -179,9 +181,8 @@ been added to the home screen?
 9. Repeat 4 to 7 after Sign out, staying in Mail for a few minutes first, with Low
    Power Mode on. iOS is then more likely to discard the app in the background.
 
-The app keeps the pending address and the code's expiry in `sessionStorage`, so a
-reload returns to the code field. Whether that storage survives iOS closing the
-installed app completely is not verified; step 6 is where it would show.
+The app keeps the pending address and the code's expiry in `localStorage`, so it
+should return to the code field even after being closed completely.
 
 ## Known gaps
 
