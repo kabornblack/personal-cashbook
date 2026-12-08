@@ -6,7 +6,6 @@
  * gate in the UI only; the database does not enforce it.
  */
 import type { LedgerClient } from './ledger/index.ts'
-import { clearDeletionStarted, noteDeletionStarted } from './signIn.ts'
 
 const BUCKET = 'receipts'
 
@@ -48,7 +47,6 @@ export async function purgeAccount(client: LedgerClient): Promise<void> {
   if (error) {
     // An earlier run finished on the server but its answer never arrived.
     if (error.code !== 'user_not_found') throw error
-    clearDeletionStarted()
     await client.auth.signOut({ scope: 'local' })
     return
   }
@@ -65,11 +63,8 @@ export async function purgeAccount(client: LedgerClient): Promise<void> {
   }
 
   // Deletes everything else, including the sign-in. Refuses if a file remains.
-  // Noted first: if the answer is lost, a later sign-in must be able to tell.
-  if (data.user.email) noteDeletionStarted(data.user.email)
   const purged = await client.rpc('purge_my_account')
   if (purged.error) throw purged.error
-  clearDeletionStarted()
 
   // The server session is gone with the user; just forget it locally.
   await client.auth.signOut({ scope: 'local' })

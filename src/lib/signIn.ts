@@ -1,6 +1,6 @@
 /**
- * The two-step sign-in, kept apart from the screen so it survives a reload: an
- * installed phone app may be reloaded while its user is reading their mail.
+ * The two-step sign-in, kept apart from the screen so it survives a restart: an
+ * installed phone app may be closed while its user is reading their mail.
  */
 import type { LedgerClient } from './ledger/index.ts'
 
@@ -8,26 +8,24 @@ import type { LedgerClient } from './ledger/index.ts'
 export const OTP_TTL_SECONDS = 600
 
 export const ACCOUNT_GONE = 'This account no longer exists. It has been deleted.'
+export const NO_ACCOUNT = 'No account for that address'
 
 const PENDING_KEY = 'cashbook.pendingSignIn'
-// In localStorage, because it has to outlast the app being closed.
-const DELETION_KEY = 'cashbook.deletionStarted'
 
-type Store = 'sessionStorage' | 'localStorage'
-
-// Storage can be missing or throw (blocked, private mode). Sign-in must still
-// work then; it just will not be remembered.
-function read(store: Store, key: string): string | null {
+// localStorage, because iOS can close an installed app completely while its user
+// reads their mail. It can be missing or throw (blocked, private mode); sign-in
+// must still work then, it just will not be remembered.
+function read(): string | null {
   try {
-    return globalThis[store].getItem(key)
+    return globalThis.localStorage.getItem(PENDING_KEY)
   } catch {
     return null
   }
 }
-function write(store: Store, key: string, value: string | null) {
+function write(value: string | null) {
   try {
-    if (value === null) globalThis[store].removeItem(key)
-    else globalThis[store].setItem(key, value)
+    if (value === null) globalThis.localStorage.removeItem(PENDING_KEY)
+    else globalThis.localStorage.setItem(PENDING_KEY, value)
   } catch {
     // Not remembered.
   }
@@ -39,17 +37,17 @@ export interface PendingSignIn {
   expiresAt: number
 }
 
-/** What was in progress before a reload, whether or not the code is still good. */
+/** What was in progress before the app closed, whether or not the code is still good. */
 export function loadPendingSignIn(): PendingSignIn | null {
   try {
-    const value = JSON.parse(read('sessionStorage', PENDING_KEY) ?? 'null') as PendingSignIn | null
+    const value = JSON.parse(read() ?? 'null') as PendingSignIn | null
     return typeof value?.email === 'string' && typeof value.expiresAt === 'number' ? value : null
   } catch {
     return null
   }
 }
 
-export const forgetPendingSignIn = () => write('sessionStorage', PENDING_KEY, null)
+export const forgetPendingSignIn = () => write(null)
 
 /** Milliseconds the code has left; 0 if expired or the stored time makes no sense. */
 export function codeTimeLeft(pending: PendingSignIn, now = Date.now()): number {
@@ -58,36 +56,36 @@ export function codeTimeLeft(pending: PendingSignIn, now = Date.now()): number {
   return left > 0 && left <= OTP_TTL_SECONDS * 1000 ? left : 0
 }
 
-export const noteDeletionStarted = (email: string) =>
-  write('localStorage', DELETION_KEY, email.toLowerCase())
-export const clearDeletionStarted = () => write('localStorage', DELETION_KEY, null)
-
 export type CodeRequest =
   | { status: 'sent'; pending: PendingSignIn }
-  | { status: 'account_gone' }
+  | { status: 'no_account' }
   | { status: 'error'; message: string }
 
-export async function requestCode(client: LedgerClient, email: string): Promise<CodeRequest> {
-  // Normally an unknown address gets a new account. After a deletion started on
-  // this device, ask first, so a deleted account is not silently replaced.
-  const deleting = read('localStorage', DELETION_KEY) === email.trim().toLowerCase()
+/**
+ * Emails a code to an existing account. An unknown address (a typo, a deleted
+ * account) creates nothing unless `create` is set, which must only follow the
+ * user deliberately asking for a new account.
+ */
+export async function requestCode(
+  client: LedgerClient,
+  email: string,
+  { create = false }: { create?: boolean } = {},
+): Promise<CodeRequest> {
   // Counted from before the request, so a code is never thought to live longer.
   const expiresAt = Date.now() + OTP_TTL_SECONDS * 1000
   const { error } = await client.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: !deleting },
+    options: { shouldCreateUser: create },
   })
   // "Signups not allowed for otp": there is no account with this address.
-  if (deleting && error?.code === 'otp_disabled') {
-    clearDeletionStarted()
+  if (!create && error?.code === 'otp_disabled') {
     forgetPendingSignIn()
-    return { status: 'account_gone' }
+    return { status: 'no_account' }
   }
   if (error) return { status: 'error', message: error.message }
 
-  if (deleting) clearDeletionStarted()
   const pending = { email, expiresAt }
-  write('sessionStorage', PENDING_KEY, JSON.stringify(pending))
+  write(JSON.stringify(pending))
   return { status: 'sent', pending }
 }
 
@@ -112,7 +110,6 @@ export async function dropDeletedAccount(client: LedgerClient): Promise<boolean>
   if (!data.session) return false
   const { error } = await client.auth.getUser()
   if (error?.code !== 'user_not_found') return false
-  clearDeletionStarted()
   await client.auth.signOut({ scope: 'local' })
   return true
 }

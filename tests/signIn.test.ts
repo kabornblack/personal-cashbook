@@ -1,5 +1,5 @@
-// A reload is modelled as what it is: the screen mounted from nothing, with only
-// browser storage carried over. The first render must already be the right step.
+// A restart is modelled as the screen mounted from nothing, with only
+// localStorage carried over. The first render must already be the right step.
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -11,7 +11,6 @@ import {
   dropDeletedAccount,
   forgetPendingSignIn,
   loadPendingSignIn,
-  noteDeletionStarted,
   OTP_TTL_SECONDS,
   requestCode,
   verifyCode,
@@ -28,14 +27,11 @@ function memoryStorage() {
     clear: () => items.clear(),
   }
 }
-const session = memoryStorage()
 const local = memoryStorage()
 
 beforeEach(() => {
-  session.clear()
   local.clear()
   vi.useRealTimers()
-  vi.stubGlobal('sessionStorage', session)
   vi.stubGlobal('localStorage', local)
 })
 afterAll(async () => {
@@ -46,7 +42,7 @@ afterAll(async () => {
 const render = (notice?: string) =>
   renderToStaticMarkup(createElement(SignIn, { client: anonClient(), notice }))
 const onCodeStep = (html: string) => html.includes('autoComplete="one-time-code"')
-const newEmail = () => `reload-${crypto.randomUUID()}@cashbook.local`
+const newEmail = () => `restart-${crypto.randomUUID()}@cashbook.local`
 
 async function emailedCode(email: string): Promise<string> {
   const mail = 'http://127.0.0.1:54324/api/v1'
@@ -64,20 +60,22 @@ async function emailedCode(email: string): Promise<string> {
 const exists = async (email: string) =>
   (await pool.query('select 1 from auth.users where email = $1', [email])).rowCount === 1
 
-describe('reloading during sign-in', () => {
+describe('restarting during sign-in', () => {
   it('starts on the email step when nothing is pending', () => {
     expect(onCodeStep(render())).toBe(false)
   })
 
   it('comes back to the code field, and the emailed code still works', async () => {
-    const email = newEmail()
+    const { email } = await createUser()
+    // sessionStorage does not outlive a closed app, so nothing may depend on it.
+    vi.stubGlobal('sessionStorage', undefined)
     expect((await requestCode(anonClient(), email)).status).toBe('sent')
 
     const html = render()
     expect(onCodeStep(html)).toBe(true)
     expect(html).toContain(email)
 
-    // A new client, as after a reload: it knows only what storage holds.
+    // A new client, as after a restart: it knows only what storage holds.
     const client = anonClient()
     const pending = loadPendingSignIn()!
     expect(await verifyCode(client, pending.email, await emailedCode(email))).toBeNull()
@@ -86,7 +84,7 @@ describe('reloading during sign-in', () => {
   })
 
   it('does not offer a code that has expired, but keeps the address', async () => {
-    const email = newEmail()
+    const { email } = await createUser()
     await requestCode(anonClient(), email)
     const sentAt = Date.now()
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -110,9 +108,9 @@ describe('reloading during sign-in', () => {
   })
 
   it('survives unreadable or blocked storage', () => {
-    session.setItem('cashbook.pendingSignIn', '{not json')
+    local.setItem('cashbook.pendingSignIn', '{not json')
     expect(onCodeStep(render())).toBe(false)
-    vi.stubGlobal('sessionStorage', undefined)
+    vi.stubGlobal('localStorage', undefined)
     expect(onCodeStep(render())).toBe(false)
     expect(() => forgetPendingSignIn()).not.toThrow()
   })
@@ -123,8 +121,48 @@ describe('reloading during sign-in', () => {
   })
 })
 
-describe('signing in to an account that no longer exists', () => {
-  it('says so after a deletion whose answer was lost, and creates nothing', async () => {
+/** How many messages the local mail catcher holds for an address. */
+const mailCount = async (email: string) =>
+  (await (await fetch(`http://127.0.0.1:54324/api/v1/search?query=to:${email}`)).json())
+    .messages_count as number
+
+describe('an address with no account', () => {
+  it('is named, and nothing is created, sent or remembered', async () => {
+    const email = newEmail()
+    expect(await requestCode(anonClient(), email)).toEqual({ status: 'no_account' })
+    expect(await exists(email)).toBe(false)
+    expect(await mailCount(email)).toBe(0)
+    expect(loadPendingSignIn()).toBeNull()
+  })
+
+  it('gets an account only on the deliberate second request', async () => {
+    const email = newEmail()
+    await requestCode(anonClient(), email)
+    expect((await requestCode(anonClient(), email, { create: true })).status).toBe('sent')
+
+    const client = anonClient()
+    expect(await verifyCode(client, email, await emailedCode(email))).toBeNull()
+    // A new account lands on a usable app.
+    expect((await client.from('books').select('id')).data).toHaveLength(2)
+  })
+
+  it('can ask for a new code if the first one for a new account was never used', async () => {
+    const email = newEmail()
+    await requestCode(anonClient(), email, { create: true })
+    await emailedCode(email)
+    // The local server allows one email per address per second.
+    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    expect((await requestCode(anonClient(), email)).status).toBe('sent')
+  })
+
+  it('finds an existing account whatever the capitals', async () => {
+    const { email } = await createUser()
+    expect((await requestCode(anonClient(), email.toUpperCase())).status).toBe('sent')
+  })
+})
+
+describe('an account that no longer exists', () => {
+  it('is reported like any unknown address, even after a lost answer', async () => {
     let drop = true
     const user = await createUser(async (input, init) => {
       const response = await fetch(input, init)
@@ -135,29 +173,16 @@ describe('signing in to an account that no longer exists', () => {
       return response
     })
     await expect(purgeAccount(user.client)).rejects.toBeTruthy()
-    expect(await exists(user.email)).toBe(false)
 
-    // Later, signed out, they try to get back in.
-    const first = await requestCode(anonClient(), user.email.toUpperCase())
-    expect(first.status).toBe('account_gone')
+    // Any device, no memory of the deletion needed.
+    expect(await requestCode(anonClient(), user.email)).toEqual({ status: 'no_account' })
     expect(await exists(user.email)).toBe(false)
-    expect(loadPendingSignIn()).toBeNull()
-
-    // Asking again is a deliberate new start.
-    expect((await requestCode(anonClient(), user.email)).status).toBe('sent')
-    expect(await exists(user.email)).toBe(true)
   })
 
-  it('sends a code as usual if the deletion never happened', async () => {
-    const user = await createUser()
-    noteDeletionStarted(user.email)
-    expect((await requestCode(anonClient(), user.email)).status).toBe('sent')
-    expect(local.getItem('cashbook.deletionStarted')).toBeNull()
-  })
-
-  it('remembers nothing once a deletion succeeds', async () => {
+  it('leaves no address behind on the device', async () => {
     const user = await createUser()
     await purgeAccount(user.client)
+    expect(local.getItem('cashbook.pendingSignIn')).toBeNull()
     expect(local.getItem('cashbook.deletionStarted')).toBeNull()
   })
 
