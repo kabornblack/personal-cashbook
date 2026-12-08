@@ -303,7 +303,8 @@ describe('writing', () => {
   // Foreign key checks ignore RLS; the composite (…, book_id) keys must stop these.
   it("cannot make A's own rows reference B's rows", async () => {
     const attempts = [
-      await a.client
+      // Users cannot write accounts at all; this checks the key behind that.
+      await admin
         .from('accounts')
         .insert({ book_id: bookA.id, kind: 'asset', name: 'x', counterparty_id: bookB.tom.id }),
       await a.client.from('categories').insert({

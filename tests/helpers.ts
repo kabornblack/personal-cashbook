@@ -53,8 +53,9 @@ export async function createUser(fetchImpl?: typeof fetch): Promise<User> {
 
 export async function createBook(user: User, fiscalYearStartMonth = 1) {
   const { client } = user
+  // Users cannot create books themselves (v1 has no screen for it).
   const bookId = must(
-    await client
+    await admin
       .from('books')
       .insert({
         owner_id: user.id,

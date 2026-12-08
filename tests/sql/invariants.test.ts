@@ -170,18 +170,19 @@ describe('append-only', () => {
 })
 
 describe('accounts and counterparties', () => {
+  // Run as the owner: users have no grant to reach these triggers at all.
   it("refuses to change an account's kind", async () => {
-    await expect(asUser(`update accounts set kind='asset' where id=$1`, [u.income])).rejects.toThrow(
+    await expect(owner(`update accounts set kind='asset' where id=$1`, [u.income])).rejects.toThrow(
       /cannot be changed/,
     )
   })
   it("refuses to delete a counterparty's account on its own", async () => {
-    await expect(asUser('delete from accounts where id=$1', [u.tomAccount])).rejects.toThrow(
+    await expect(owner('delete from accounts where id=$1', [u.tomAccount])).rejects.toThrow(
       /only together/,
     )
   })
   it('refuses to delete a counterparty with history', async () => {
-    await expect(asUser('delete from counterparties where id=$1', [u.tom])).rejects.toThrow(
+    await expect(owner('delete from counterparties where id=$1', [u.tom])).rejects.toThrow(
       /foreign key/,
     )
   })
@@ -190,7 +191,7 @@ describe('accounts and counterparties', () => {
       `insert into counterparties (book_id,name) values ($1,'Ann') returning id`,
       [u.book],
     )
-    await asUser('delete from counterparties where id=$1', [rows[0].id])
+    await owner('delete from counterparties where id=$1', [rows[0].id])
     const left = await pool.query('select 1 from accounts where counterparty_id=$1', [rows[0].id])
     expect(left.rowCount).toBe(0)
   })

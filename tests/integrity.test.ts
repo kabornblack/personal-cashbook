@@ -310,13 +310,13 @@ describe('reversals', () => {
 describe('accounts keep their meaning', () => {
   it('refuses to change kind, system_key or counterparty', async () => {
     for (const patch of [{ kind: 'asset' as const }, { system_key: 'bank2' }]) {
-      const { error } = await user.client
+      const { error } = await admin
         .from('accounts')
         .update(patch)
         .eq('id', book.incomeAccount)
       expect(error?.message).toMatch(/cannot be changed/)
     }
-    const { error } = await user.client
+    const { error } = await admin
       .from('accounts')
       .update({ counterparty_id: null })
       .eq('id', book.tom.accountId)
@@ -328,18 +328,18 @@ describe('accounts keep their meaning', () => {
     const accounts = () =>
       user.client.from('accounts').select('name, kind').eq('counterparty_id', ann.id)
 
-    const second = await user.client
+    const second = await admin
       .from('accounts')
       .insert({ book_id: book.id, kind: 'asset', name: 'Ann 2', counterparty_id: ann.id })
     expect(second.error?.code).toBe('23505')
 
-    const alone = await user.client.from('accounts').delete().eq('id', ann.accountId)
+    const alone = await admin.from('accounts').delete().eq('id', ann.accountId)
     expect(alone.error?.message).toMatch(/only together with the counterparty/)
 
     must(await user.client.from('counterparties').update({ name: 'Anne' }).eq('id', ann.id))
     expect(must(await accounts())).toEqual([{ name: 'Anne', kind: 'asset' }])
 
-    const removed = await user.client.from('counterparties').delete().eq('id', ann.id)
+    const removed = await admin.from('counterparties').delete().eq('id', ann.id)
     expect(removed.error).toBeNull()
     expect(must(await accounts())).toEqual([])
   })
@@ -355,7 +355,7 @@ describe('accounts keep their meaning', () => {
       cashAccountId: book.cash,
       counterpartyId: bob.id,
     })
-    const { error } = await user.client.from('counterparties').delete().eq('id', bob.id)
+    const { error } = await admin.from('counterparties').delete().eq('id', bob.id)
     expect(error?.code).toBe('23503')
   })
 })

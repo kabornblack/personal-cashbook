@@ -12,15 +12,17 @@ export async function makeUser() {
     id,
     `sql-${id}@cashbook.local`,
   ])
+  // As the owner: users cannot create books themselves.
+  const { rows } = await pool.query(
+    `insert into books (owner_id,kind,name,base_currency)
+     values ($1,'fie','b','EUR') returning id`,
+    [id],
+  )
+  const book = rows[0].id as string
   return transaction(async (q) => {
     const first = async (sql: string, params: unknown[]) =>
       (await q(sql, params)).rows[0].id as string
 
-    const book = await first(
-      `insert into books (owner_id,kind,name,base_currency)
-       values ($1,'fie','b','EUR') returning id`,
-      [id],
-    )
     // The book arrives with its built-in accounts and starter categories.
     const cash = await first(`select id from accounts where book_id=$1 and system_key='cash'`, [
       book,

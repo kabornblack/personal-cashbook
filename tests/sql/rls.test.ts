@@ -65,7 +65,7 @@ describe('reading', () => {
   it('anon cannot read at all', async () => {
     const attempt = transaction(async (q) => {
       await q('set local role anon')
-      await q('select * from books')
+      await q('select * from public.books')
     })
     await expect(attempt).rejects.toThrow(/permission denied/)
   })
@@ -85,9 +85,10 @@ describe('writing', () => {
       asA(`insert into counterparties (book_id,name) values ($1,'z')`, [b.book]),
     ).rejects.toThrow(/row-level/)
   })
-  it("A's account cannot point at B's counterparty", async () => {
+  // Users cannot write accounts at all; this checks the key behind that.
+  it("an account in A's book cannot point at B's counterparty", async () => {
     await expect(
-      asA(
+      pool.query(
         `insert into accounts (book_id,kind,name,counterparty_id) values ($1,'asset','z',$2)`,
         [a.book, b.tom],
       ),

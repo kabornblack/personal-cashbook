@@ -174,7 +174,7 @@ describe('A. write path lockdown', () => {
   })
 
   it('keeps built-in accounts from being deleted', async () => {
-    const { error } = await user.client.from('accounts').delete().eq('id', book.writeOff)
+    const { error } = await admin.from('accounts').delete().eq('id', book.writeOff)
     expect(error?.message).toMatch(/built-in account/)
   })
 })
@@ -238,7 +238,7 @@ describe('B. new user bootstrap', () => {
 
   it('gives a book added later the same accounts, so debts can be opened and forgiven', async () => {
     const added = must(
-      await fresh.client
+      await admin
         .from('books')
         .insert({ owner_id: fresh.id, kind: 'fie', name: 'Second', base_currency: 'EUR' })
         .select('id')
@@ -277,7 +277,7 @@ describe('B. new user bootstrap', () => {
 
   it('gives a company book its accounts but no categories', async () => {
     must(
-      await fresh.client
+      await admin
         .from('books')
         .insert({ owner_id: fresh.id, kind: 'company', name: 'Co', base_currency: 'EUR' })
         .select('id'),
@@ -965,16 +965,22 @@ describe('entry numbers', () => {
       pool.query('update entries set entry_number = 7 where id = $1', [id]),
     ).rejects.toThrow(/only permitted change/)
     for (const value of [0, 1, 3, 100]) {
-      const { error } = await user.client
+      const byUser = await user.client
         .from('books')
         .update({ last_entry_number: value })
         .eq('id', b.id)
-      expect(error?.message, String(value)).toMatch(/cannot be set by hand/)
+      expect(byUser.error?.code, String(value)).toBe('42501')
+      // Behind the missing grant, the trigger refuses even the service role.
+      const byService = await admin
+        .from('books')
+        .update({ last_entry_number: value })
+        .eq('id', b.id)
+      expect(byService.error?.message, String(value)).toMatch(/cannot be set by hand/)
     }
     // Other changes to a book still work, and a new book cannot start elsewhere.
-    must(await user.client.from('books').update({ name: 'Renamed' }).eq('id', b.id).select())
+    must(await admin.from('books').update({ name: 'Renamed' }).eq('id', b.id).select())
     const created = must(
-      await user.client
+      await admin
         .from('books')
         .insert({
           owner_id: user.id,
