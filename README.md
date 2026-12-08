@@ -79,6 +79,7 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0012_book_defaults           accounts and categories for every new book
   0013_year_summary_prior_periods
   0014_entry_numbering         gapless per-book entry numbers
+  0015_least_privilege         what anon and authenticated may attempt at all
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
@@ -91,6 +92,8 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 
 ## Rules for code that comes later
 
+- A new table or function gets no access by default. Grant it in its migration
+  and add it to `tests/privileges.test.ts`.
 - Write to the ledger only through `src/lib/ledger`. Signed-in users have no
   direct INSERT, UPDATE or DELETE on `entries` or `postings`.
 - "Delete" is `reverseEntry`; "Edit" is `editEntry`. Never combine calls by hand.

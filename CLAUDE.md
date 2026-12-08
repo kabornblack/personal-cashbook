@@ -415,3 +415,25 @@ Y. A PÄEVARAAMAT HAS EVERY NUMBERED ENTRY (adds to T). Any export that claims t
 
 Open, for an accountant, do not act on it: whether entry numbers should restart
 each year. Numbering stays continuous.
+
+## Slice 6 decisions
+
+Z. LEAST PRIVILEGE. anon and PUBLIC have no privilege on any application schema,
+   table, view, sequence or function. authenticated has SELECT on the tables and
+   views, EXECUTE on the ledger RPCs and purge_my_account, and only these direct
+   writes (tests/privileges.test.ts is the exact list):
+     profiles        update display_name, base_currency
+     books           update base_currency, locked_through_date
+     counterparties  insert; update name, phone, note, archived_at
+     categories      insert; update name, archived_at
+     attachments     insert, delete
+     lent_items      insert, delete; update everything but id, book_id, created_at
+   Nothing on entries, postings or accounts. Accounts are created and renamed by
+   triggers. Default privileges give new objects nothing, so every new table or
+   function is granted deliberately, in its migration, and added to that test.
+   Users cannot create books or delete people or categories (they are archived).
+
+AA. ACCEPTED TRADE-OFF: the sign-in screen reveals whether an address has an
+   account (see X). The alternative, not built yet: always reply "code sent", and
+   let the email say that no account exists and offer to create one. REVISIT
+   BEFORE ANY PUBLIC LAUNCH.
