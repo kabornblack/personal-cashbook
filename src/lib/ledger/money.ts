@@ -55,14 +55,38 @@ export function toDecimalString(minor: bigint, currency: string): string {
   return `${sign}${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`
 }
 
-/** Locale-aware display, e.g. "€1,234.50". */
-export function formatMoney(minor: bigint, currency: string, locale?: string): string {
+function formatter(currency: string, locale: string | undefined) {
   const exponent = currencyExponent(currency)
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency,
     minimumFractionDigits: exponent,
     maximumFractionDigits: exponent,
-    // Intl formats a decimal string exactly; it is never turned into a float.
-  }).format(toDecimalString(minor, currency) as Intl.StringNumericLiteral)
+  })
+}
+
+// Intl formats a decimal string exactly; it is never turned into a float.
+const decimal = (minor: bigint, currency: string) =>
+  toDecimalString(minor, currency) as Intl.StringNumericLiteral
+
+/** Locale-aware display, e.g. "€1,234.50". */
+export function formatMoney(minor: bigint, currency: string, locale?: string): string {
+  return formatter(currency, locale).format(decimal(minor, currency))
+}
+
+/**
+ * The same text as formatMoney, split so a screen can tone the decimals down:
+ * whole.before + fraction + whole.after. The fraction includes its separator.
+ */
+export function formatMoneyParts(minor: bigint, currency: string, locale?: string) {
+  const parts = formatter(currency, locale).formatToParts(decimal(minor, currency))
+  const join = (list: Intl.NumberFormatPart[]) => list.map((p) => p.value).join('')
+  const start = parts.findIndex((p) => p.type === 'decimal')
+  const end = start < 0 ? parts.length : parts.findLastIndex((p) => p.type === 'fraction') + 1
+  const cut = start < 0 ? parts.length : start
+  return {
+    whole: { before: join(parts.slice(0, cut)), after: join(parts.slice(end)) },
+    fraction: join(parts.slice(cut, end)),
+    text: join(parts),
+  }
 }

@@ -1,1 +1,66 @@
 @import 'tailwindcss';
+@import './design/fonts.css';
+
+/* Names only. The values come from src/design/tokens.ts. */
+@theme inline {
+  /* Drop Tailwind's palette: only the tokens exist. */
+  --color-*: initial;
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-tint: var(--tint);
+  --color-line: var(--line);
+  --color-primary: var(--primary);
+  --color-deep: var(--deep);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --radius-card: var(--r-card);
+  --radius-control: var(--r-control);
+  --spacing-screen: var(--screen);
+  --font-display: var(--display);
+  --font-sans: var(--body);
+}
+
+@layer base {
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--body);
+    font-feature-settings: 'tnum' 1, 'lnum' 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font-feature-settings: inherit;
+  }
+  button,
+  a {
+    touch-action: manipulation;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Fraunces has no tabular figures of its own, so each digit gets a cell as wide
+   as its widest digit (see src/ui/Figure.tsx). */
+@layer components {
+  .figure {
+    font-family: var(--display);
+    font-feature-settings: 'tnum' 1, 'lnum' 1;
+    white-space: nowrap;
+  }
+  .figure-digit {
+    display: inline-block;
+    width: 0.675em;
+    text-align: center;
+  }
+}

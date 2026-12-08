@@ -446,3 +446,45 @@ AB. HOSTED MATCHES LOCAL. Schema changes reach the hosted project only by
    local, so a migration must state the privileges it wants, not assume them.
    service_role may not execute our functions or write through our views. "Confirm
    email" is on in both places.
+
+## Slice 7 decisions
+
+AC. DESIGN TOKENS. src/design/tokens.ts is the only place a colour is written;
+   CSS custom properties and the manifest colours are generated from it, and
+   tests/design.test.ts fails on a raw colour anywhere else. Light theme only.
+
+```
+  ground    #F2F0E6   app background
+  surface   #FBFAF4   cards
+  tint      #DDE5D6   quiet highlight blocks
+  line      #D8D6C6   borders and dividers
+  primary   #4E6350   primary buttons, active states
+  deep      #2F4234   pressed, strong headings on tint
+  positive  #3F6B4A   money owed TO the user
+  negative  #A8572F   money the user owes (clay, deliberately not red)
+  ink       #22291F   body text
+  muted     #55604F   secondary text
+  faint     #8C9183   decoration only (see below)
+
+  radius card 16px, control 12px; main action button and avatars fully round
+  screen padding 21px
+  Fraunces 500/600: balances and screen headings
+  Inter 400/500/600: everything else
+```
+
+   Fonts are self-hosted and precached. Text needs 4.5:1, so `faint` is never
+   used for text and `negative` is never set on `tint`. Every figure uses tabular
+   lining numerals; Fraunces has none, so src/ui/Figure.tsx gives each digit an
+   equal cell.
+
+AD. SHAPE TO BOOK. Only src/lib/entry.ts maps entry shapes to books: Lent, Borrow,
+   Repaid and earlier debts go to the personal book; In and Out to the FIE book.
+
+AE. WHAT THE ADD SCREEN ASSUMES. Money moves through the book's cash account.
+   Repaid goes the way the debt does and is refused when nothing is owed. The
+   description is generated; a typed note goes to `note`.
+
+AF. PEOPLE are added only through addPerson() in src/lib/ledger.
+
+AG. EARLIER DEBTS use a variant of the Add screen, reached from Home's empty
+   state, which stays open so several can be recorded in one sitting.
