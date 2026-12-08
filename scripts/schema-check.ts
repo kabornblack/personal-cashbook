@@ -143,7 +143,12 @@ function env(name: string): string {
   return value
 }
 
-const reference = await facts(env('SUPABASE_DB_URL'))
+// Comparing the hosted project with itself would report no drift, so insist.
+const referenceUrl = env('SUPABASE_DB_URL')
+if (!['127.0.0.1', 'localhost'].includes(new URL(referenceUrl).hostname)) {
+  throw new Error('SUPABASE_DB_URL must be the local stack; it is the reference side')
+}
+const reference = await facts(referenceUrl)
 const checked = process.argv.includes('--linked')
   ? linkedFacts()
   : await facts(env('HOSTED_DB_URL'))

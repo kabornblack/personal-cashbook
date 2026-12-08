@@ -15,10 +15,16 @@ function env(name: string): string {
   return value
 }
 
-const url = env('VITE_SUPABASE_URL')
-if (!['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
-  throw new Error('Tests only run against a local Supabase stack')
+/** Tests write, break and TRUNCATE: every address they use must be this machine. */
+function localOnly(name: string): string {
+  const value = env(name)
+  if (!['127.0.0.1', 'localhost'].includes(new URL(value).hostname)) {
+    throw new Error(`Tests only run against a local Supabase stack, and ${name} is not one`)
+  }
+  return value
 }
+
+const url = localOnly('VITE_SUPABASE_URL')
 const options = { auth: { persistSession: false, autoRefreshToken: false } }
 
 export const admin = createClient<Database>(url, env('SUPABASE_SERVICE_ROLE_KEY'), options)
@@ -138,7 +144,7 @@ export async function uploadReceipt(user: User, name: string = randomUUID()): Pr
 // Direct SQL, for what the HTTP API cannot express: several statements in one
 // transaction.
 // ---------------------------------------------------------------------------
-export const pool = new pg.Pool({ connectionString: env('SUPABASE_DB_URL'), max: 2 })
+export const pool = new pg.Pool({ connectionString: localOnly('SUPABASE_DB_URL'), max: 2 })
 
 export type Query = (sql: string, params?: unknown[]) => Promise<pg.QueryResult>
 
