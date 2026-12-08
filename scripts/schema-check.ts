@@ -4,10 +4,16 @@
 //   node --env-file=.env.local --env-file=.env.hosted scripts/schema-check.ts
 //
 // SUPABASE_DB_URL is the reference (local); HOSTED_DB_URL is checked against it.
-// Exits 1 on any difference.
+// Each role is compared with the same role on the other side. The roles are meant
+// to differ from each other: authenticated has some privileges, while anon and
+// PUBLIC must have none, and that is checked on BOTH databases, so a mistake they
+// share is still reported. Exits 1 on any difference or forbidden privilege.
 import pg from 'pg'
 
 const OURS = `('public', 'ledger_private')`
+const ROLES = `(values ('anon'), ('public'), ('authenticated')) r (role)`
+// Privilege facts are written "<kind>: <role> <the rest>".
+const FORBIDDEN = /privilege: (anon|public) /
 
 // Every query returns one text column; each row is one fact about the schema.
 const QUERIES: Record<string, string> = {
@@ -42,28 +48,44 @@ const QUERIES: Record<string, string> = {
                          permissive, cmd, roles, coalesce(qual, '-'), coalesce(with_check, '-'))
              from pg_policies where schemaname in ('public', 'ledger_private', 'storage')`,
   'table privilege': `
-    select format('%s %s %s', c.oid::regclass, r.role, p.priv)
+    select format('%s %s %s', r.role, c.oid::regclass, p.priv)
       from pg_class c
-      cross join (values ('anon'), ('authenticated')) r (role)
+      cross join ${ROLES}
       cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'),
                          ('REFERENCES'), ('TRIGGER')) p (priv)
      where c.relnamespace::regnamespace::text in ${OURS} and c.relkind in ('r', 'v')
        and has_table_privilege(r.role, c.oid, p.priv)`,
   'column privilege': `
-    select format('%s.%s %s %s', table_name, column_name, grantee, privilege_type)
-      from information_schema.column_privileges
-     where table_schema = 'public' and grantee in ('anon', 'authenticated')`,
+    select format('%s %s.%s %s', r.role, c.oid::regclass, a.attname, p.priv)
+      from pg_class c
+      join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      cross join ${ROLES}
+      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) p (priv)
+     where c.relnamespace::regnamespace::text in ${OURS} and c.relkind in ('r', 'v')
+       and has_column_privilege(r.role, c.oid, a.attnum, p.priv)
+       and not has_table_privilege(r.role, c.oid, p.priv)`,
+  'sequence privilege': `
+    select format('%s %s', r.role, c.oid::regclass)
+      from pg_class c cross join ${ROLES}
+     where c.relnamespace::regnamespace::text in ${OURS} and c.relkind = 'S'
+       and has_sequence_privilege(r.role, c.oid, 'USAGE, SELECT, UPDATE')`,
   'function privilege': `
-    select format('%s %s', p.oid::regprocedure, r.role)
-      from pg_proc p cross join (values ('anon'), ('authenticated')) r (role)
+    select format('%s %s', r.role, p.oid::regprocedure)
+      from pg_proc p cross join ${ROLES}
      where p.pronamespace::regnamespace::text in ${OURS}
        and has_function_privilege(r.role, p.oid, 'execute')`,
   'schema privilege': `
-    select format('%s %s %s', n.nspname, r.role, p.priv)
+    select format('%s %s %s', r.role, n.nspname, p.priv)
       from pg_namespace n
-      cross join (values ('anon'), ('authenticated')) r (role)
+      cross join ${ROLES}
       cross join (values ('USAGE'), ('CREATE')) p (priv)
      where n.nspname in ${OURS} and has_schema_privilege(r.role, n.oid, p.priv)`,
+  'default acl': `
+    select format('%s %s %s', coalesce(n.nspname, '(all)'), d.defaclobjtype,
+                  (select string_agg(x::text, ',' order by x::text) from unnest(d.defaclacl) x))
+      from pg_default_acl d left join pg_namespace n on n.oid = d.defaclnamespace
+     where pg_get_userbyid(d.defaclrole) = 'postgres'
+       and (d.defaclnamespace = 0 or n.nspname in ${OURS})`,
   bucket: `select format('%s public=%s limit=%s types=%s', id, public, file_size_limit,
                          allowed_mime_types)
              from storage.buckets`,
@@ -100,5 +122,13 @@ const missing = [...reference].filter((f) => !checked.has(f))
 const extra = [...checked].filter((f) => !reference.has(f))
 for (const f of missing) console.log(`MISSING ${f}`)
 for (const f of extra) console.log(`EXTRA   ${f}`)
-console.log(`${reference.size} facts compared: ${missing.length} missing, ${extra.length} extra`)
-process.exit(missing.length || extra.length ? 1 : 0)
+const forbidden = [
+  ...[...reference].filter((f) => FORBIDDEN.test(f)).map((f) => `reference ${f}`),
+  ...[...checked].filter((f) => FORBIDDEN.test(f)).map((f) => `checked ${f}`),
+]
+for (const f of forbidden) console.log(`FORBIDDEN ${f}`)
+console.log(
+  `${reference.size} facts compared: ${missing.length} missing, ${extra.length} extra, ` +
+    `${forbidden.length} forbidden`,
+)
+process.exit(missing.length || extra.length || forbidden.length ? 1 : 0)
