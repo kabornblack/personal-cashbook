@@ -22,8 +22,11 @@ if (!['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
 const options = { auth: { persistSession: false, autoRefreshToken: false } }
 
 export const admin = createClient<Database>(url, env('SUPABASE_SERVICE_ROLE_KEY'), options)
-export const anonClient = (): LedgerClient =>
-  createClient<Database>(url, env('VITE_SUPABASE_ANON_KEY'), options)
+export const anonClient = (fetchImpl?: typeof fetch): LedgerClient =>
+  createClient<Database>(url, env('VITE_SUPABASE_ANON_KEY'), {
+    ...options,
+    global: fetchImpl && { fetch: fetchImpl },
+  })
 
 export function must<T>(result: { data: T; error: { message: string } | null }): NonNullable<T> {
   if (result.error) throw new Error(result.error.message)
@@ -36,12 +39,13 @@ export interface User {
   email: string
 }
 
-export async function createUser(): Promise<User> {
+/** `fetchImpl` lets a test interfere with the user's requests. */
+export async function createUser(fetchImpl?: typeof fetch): Promise<User> {
   const email = `test-${randomUUID()}@cashbook.local`
   const password = randomUUID()
   const created = await admin.auth.admin.createUser({ email, password, email_confirm: true })
   if (created.error) throw created.error
-  const client = anonClient()
+  const client = anonClient(fetchImpl)
   const signedIn = await client.auth.signInWithPassword({ email, password })
   if (signedIn.error) throw signedIn.error
   return { id: created.data.user.id, client, email }
@@ -63,45 +67,15 @@ export async function createBook(user: User, fiscalYearStartMonth = 1) {
       .single(),
   ).id
 
-  async function account(
-    kind: Database['public']['Enums']['account_kind'],
-    name: string,
-    systemKey?: string,
-  ) {
-    return must(
-      await client
-        .from('accounts')
-        .insert({ book_id: bookId, kind, name, system_key: systemKey })
-        .select('id')
-        .single(),
-    ).id
-  }
-
-  const cash = await account('asset', 'Cash', 'cash')
-  const bank = await account('asset', 'Bank', 'bank')
-  await account('equity', 'Opening balance', 'opening_balance')
-  await account('equity', 'Owner equity', 'owner_equity')
-  const badDebt = await account('expense', 'Written off', 'bad_debt')
-  const incomeAccount = await account('income', 'Sales')
-  const expenseAccount = await account('expense', 'Fuel')
-
-  async function category(direction: 'income' | 'expense', accountId: string, name: string) {
-    return must(
-      await client
-        .from('categories')
-        .insert({
-          book_id: bookId,
-          name,
-          direction,
-          account_id: accountId,
-          account_kind: direction,
-        })
-        .select('id')
-        .single(),
-    ).id
-  }
-  const incomeCategory = await category('income', incomeAccount, 'Sales')
-  const expenseCategory = await category('expense', expenseAccount, 'Fuel')
+  // The book arrives with its built-in accounts and starter categories.
+  const accounts = must(
+    await client.from('accounts').select('id, name, kind, system_key').eq('book_id', bookId),
+  )
+  const categories = must(
+    await client.from('categories').select('id, name, account_id').eq('book_id', bookId),
+  )
+  const system = (key: string) => accounts.find((a) => a.system_key === key)!.id
+  const category = (name: string) => categories.find((c) => c.name === name)!
 
   async function counterparty(name: string) {
     const id = must(
@@ -115,13 +89,13 @@ export async function createBook(user: User, fiscalYearStartMonth = 1) {
 
   return {
     id: bookId,
-    cash,
-    bank,
-    badDebt,
-    incomeAccount,
-    expenseAccount,
-    incomeCategory,
-    expenseCategory,
+    cash: system('cash'),
+    bank: system('bank'),
+    writeOff: system('write_off'),
+    incomeAccount: category('Sales').account_id,
+    expenseAccount: category('Fuel').account_id,
+    incomeCategory: category('Sales').id,
+    expenseCategory: category('Fuel').id,
     counterparty,
     tom: await counterparty('Tom'),
   }

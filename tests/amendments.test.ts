@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { purgeAccount } from '../src/lib/account.ts'
 import {
   editEntry,
+  recordBorrow,
   recordLend,
   recordMoneyIn,
   recordMoneyOut,
@@ -35,7 +36,6 @@ beforeAll(async () => {
   user = await createUser()
   book = await createBook(user)
 })
-afterAll(() => pool.end())
 
 const today = () => {
   const d = new Date()
@@ -142,7 +142,7 @@ describe('A. write path lockdown', () => {
     ['lend', 'cash', 'tomAccount'],
     ['borrow', 'tomAccount', 'cash'],
     ['money_in', 'cash', 'tomAccount'],
-    ['money_out', 'badDebt', 'cash'],
+    ['money_out', 'writeOff', 'cash'],
     ['transfer', 'cash', 'cash'],
     ['adjustment', 'expenseAccount', 'tomAccount'],
   ] as const)('rejects a %s entry shaped %s / %s', async (kind, debit, credit) => {
@@ -161,26 +161,20 @@ describe('A. write path lockdown', () => {
   })
 
   it('refuses a category that points at the write-off account', async () => {
-    const category = must(
-      await user.client
-        .from('categories')
-        .insert({
-          book_id: book.id,
-          name: 'Sneaky',
-          direction: 'expense',
-          account_id: book.badDebt,
-          account_kind: 'expense',
-        })
-        .select('id')
-        .single(),
-    ).id
-    await expect(
-      recordMoneyOut(user.client, { ...args(book, 5n), categoryId: category }),
-    ).rejects.toThrow(/do not match/)
+    for (const kind of ['expense', 'equity'] as const) {
+      const { error } = await user.client.from('categories').insert({
+        book_id: book.id,
+        name: `Sneaky ${kind}`,
+        direction: 'expense',
+        account_id: book.writeOff,
+        account_kind: kind,
+      })
+      expect(error, kind).not.toBeNull()
+    }
   })
 
   it('keeps built-in accounts from being deleted', async () => {
-    const { error } = await user.client.from('accounts').delete().eq('id', book.badDebt)
+    const { error } = await user.client.from('accounts').delete().eq('id', book.writeOff)
     expect(error?.message).toMatch(/built-in account/)
   })
 })
@@ -206,7 +200,7 @@ describe('B. new user bootstrap', () => {
     expect(books.map((b) => b.kind)).toEqual(['personal', 'fie'])
     for (const b of books) {
       expect(b.accounts.map((a) => a.system_key).filter(Boolean).sort()).toEqual([
-        'bad_debt', 'bank', 'cash', 'opening_balance', 'owner_equity',
+        'bank', 'cash', 'opening_balance', 'owner_equity', 'write_off',
       ])
       expect(new Set(b.categories.map((c) => c.direction))).toEqual(new Set(['income', 'expense']))
     }
@@ -240,6 +234,63 @@ describe('B. new user bootstrap', () => {
       description: 'first sale',
     })
     expect(await postingsOf(fresh.client, id)).toHaveLength(2)
+  })
+
+  it('gives a book added later the same accounts, so debts can be opened and forgiven', async () => {
+    const added = must(
+      await fresh.client
+        .from('books')
+        .insert({ owner_id: fresh.id, kind: 'fie', name: 'Second', base_currency: 'EUR' })
+        .select('id')
+        .single(),
+    ).id
+    const accounts = must(
+      await fresh.client.from('accounts').select('system_key').eq('book_id', added),
+    )
+    expect(accounts.map((a) => a.system_key).filter(Boolean).sort()).toEqual([
+      'bank', 'cash', 'opening_balance', 'owner_equity', 'write_off',
+    ])
+    const categories = must(
+      await fresh.client.from('categories').select('name').eq('book_id', added),
+    )
+    expect(categories.map((c) => c.name)).toContain('Sales')
+
+    const ann = must(
+      await fresh.client
+        .from('counterparties')
+        .insert({ book_id: added, name: 'Ann' })
+        .select('id')
+        .single(),
+    ).id
+    const debt = {
+      bookId: added,
+      counterpartyId: ann,
+      amountMinor: 900n,
+      currency: 'EUR',
+      date: today(),
+      description: 'old debt',
+    }
+    await recordOpeningBalance(fresh.client, { ...debt, direction: 'owed_to_you' })
+    await recordWriteOff(fresh.client, debt)
+    expect(await owed(ann)).toBe(0n)
+  })
+
+  it('gives a company book its accounts but no categories', async () => {
+    must(
+      await fresh.client
+        .from('books')
+        .insert({ owner_id: fresh.id, kind: 'company', name: 'Co', base_currency: 'EUR' })
+        .select('id'),
+    )
+    const rows = must(
+      await fresh.client
+        .from('books')
+        .select('accounts(system_key), categories(name)')
+        .eq('kind', 'company')
+        .single(),
+    )
+    expect(rows.accounts).toHaveLength(5)
+    expect(rows.categories).toEqual([])
   })
 })
 
@@ -280,7 +331,7 @@ describe('C. opening balances', () => {
 
 // ---------------------------------------------------------------------------
 describe('D. write-off', () => {
-  it('posts CP -X against bad_debt, without cash or cash-basis expense', async () => {
+  it('posts CP -X against the write_off equity account, outside cash and the year figures', async () => {
     const b = await createBook(user)
     const tom = { counterpartyId: b.tom.id }
     await recordLend(user.client, { ...args(b, 5_000n), ...tom })
@@ -288,13 +339,17 @@ describe('D. write-off', () => {
 
     const id = await recordWriteOff(user.client, { ...args(b, 3_000n), ...tom })
     expect(await lines(user, id)).toEqual([
-      [b.badDebt, 3_000n],
+      [b.writeOff, 3_000n],
       [b.tom.accountId, -3_000n],
     ])
     expect((await entryById(user.client, id)).kind).toBe('adjustment')
     expect(await owed(b.tom.id)).toBe(2_000n)
     expect(await cashBalance(b)).toBe(cashBefore)
     expect(await fetchYearSummaries(user.client, b.id, 2026)).toEqual([])
+    const account = must(
+      await user.client.from('accounts').select('kind, system_key').eq('id', b.writeOff).single(),
+    )
+    expect(account).toEqual({ kind: 'equity', system_key: 'write_off' })
   })
 
   it('cannot forgive more than is owed, even twice at once', async () => {
@@ -461,6 +516,70 @@ describe('G. period locking', () => {
     expect((await entryById(user.client, reversalId)).entry_date).toBe(today())
   })
 
+  const figures = async (b: TestBook, year: number) => {
+    const [row] = await fetchYearSummaries(user.client, b.id, year)
+    return [row?.incomeMinor, row?.priorPeriodIncomeMinor, row?.priorPeriodNetMinor]
+  }
+  const thisYear = new Date().getFullYear()
+
+  it('separates corrections to a locked year from the year they are posted in', async () => {
+    const b = await createBook(user)
+    const original = await sale(b, 100n, '2025-03-01')
+    await sale(b, 1_000n, today())
+    must(await lock(b, '2025-12-31').select())
+    const fix = { type: 'money_in' as const, categoryId: b.incomeCategory }
+
+    const { replacementId } = await editEntry(user.client, original, {
+      ...args(b, 90n, today()),
+      ...fix,
+    })
+    // This year: 1000 of its own, and -100 + 90 correcting 2025.
+    expect(await figures(b, thisYear)).toEqual([990n, -10n, -10n])
+    expect(await figures(b, 2025)).toEqual([100n, 0n, 0n])
+
+    // Correcting the correction is still a correction to 2025.
+    await editEntry(user.client, replacementId, { ...args(b, 80n, today()), ...fix })
+    expect(await figures(b, thisYear)).toEqual([980n, -20n, -20n])
+  })
+
+  it('counts an expense correction, and a deletion, as prior-period', async () => {
+    const b = await createBook(user)
+    const fuel = await recordMoneyOut(user.client, {
+      ...args(b, 300n, '2025-03-01'),
+      categoryId: b.expenseCategory,
+    })
+    must(await lock(b, '2025-12-31').select())
+    await reverseEntry(user.client, fuel)
+    const [row] = await fetchYearSummaries(user.client, b.id, thisYear)
+    expect(row).toMatchObject({
+      expenseMinor: -300n,
+      priorPeriodExpenseMinor: -300n,
+      priorPeriodIncomeMinor: 0n,
+      priorPeriodNetMinor: 300n,
+    })
+  })
+
+  it('does not call an ordinary correction prior-period, even one that moves a date', async () => {
+    const b = await createBook(user)
+    const fix = { type: 'money_in' as const, categoryId: b.incomeCategory }
+    const sameYear = await sale(b, 100n, '2025-03-01')
+    await editEntry(user.client, sameYear, { ...args(b, 90n, '2025-03-02'), ...fix })
+    expect(await figures(b, 2025)).toEqual([90n, 0n, 0n])
+
+    // Entered in the wrong year while that year was open: it simply moves.
+    const wrongDate = await sale(b, 50n, '2025-05-01')
+    await editEntry(user.client, wrongDate, { ...args(b, 50n, '2026-05-01'), ...fix })
+    expect(await figures(b, 2025)).toEqual([90n, 0n, 0n])
+    expect(await figures(b, 2026)).toEqual([50n, 0n, 0n])
+  })
+
+  it('treats a reversal deliberately dated in a later year as prior-period', async () => {
+    const b = await createBook(user)
+    const original = await sale(b, 40n, '2025-03-01')
+    await reverseEntry(user.client, original, { date: '2026-02-01' })
+    expect(await figures(b, 2026)).toEqual([-40n, -40n, -40n])
+  })
+
   it('cannot lock today or the future', async () => {
     const b = await createBook(user)
     for (const date of [today(), '2999-12-31']) {
@@ -550,8 +669,8 @@ describe('H. account purge', () => {
     return rows[0] as Record<string, number>
   }
 
-  async function populated() {
-    const u = await createUser()
+  async function populated(fetchImpl?: typeof fetch) {
+    const u = await createUser(fetchImpl)
     const b = await createBook(u)
     const tom = { counterpartyId: b.tom.id }
     const lend = await recordLend(u.client, { ...args(b, 500n), ...tom })
@@ -585,6 +704,38 @@ describe('H. account purge', () => {
     const after = await rowsOf(mine.u.id, mine.books)
     expect(Object.entries(after).filter(([, n]) => n !== 0)).toEqual([])
     expect(await rowsOf(theirs.u.id, theirs.books)).toEqual(before)
+  })
+
+  // Each place the network can fail, including after the server has finished.
+  it.each([
+    ['removing attachment rows', 'DELETE', '/rest/v1/attachments', 'before'],
+    ['listing receipts', 'POST', '/storage/v1/object/list/', 'before'],
+    ['removing receipts', 'DELETE', '/storage/v1/object/receipts', 'before'],
+    ['calling the purge', 'POST', '/rpc/purge_my_account', 'before'],
+    ['hearing back from the purge', 'POST', '/rpc/purge_my_account', 'after'],
+  ])('completes on a second run after failing while %s', async (_, method, path, when) => {
+    let armed = false
+    let failed = 0
+    const flaky: typeof fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (armed && init?.method === method && url.includes(path)) {
+        armed = false
+        failed++
+        if (when === 'after') await fetch(input, init)
+        throw new TypeError('network down')
+      }
+      return fetch(input, init)
+    }
+    const { u, books } = await populated(flaky)
+
+    armed = true
+    await expect(purgeAccount(u.client)).rejects.toBeTruthy()
+    expect(failed).toBe(1)
+
+    await purgeAccount(u.client)
+    const after = await rowsOf(u.id, books)
+    expect(Object.entries(after).filter(([, n]) => n !== 0)).toEqual([])
+    expect((await u.client.auth.getSession()).data.session).toBeNull()
   })
 
   it('refuses while receipt files remain', async () => {
@@ -650,3 +801,64 @@ describe('J. people with no balance are still listed', () => {
     expect(view.map((r) => r.name)).toEqual(['Mari'])
   })
 })
+
+// ---------------------------------------------------------------------------
+describe('source document reference', () => {
+  const ref = async (id: string) => (await entryById(user.client, id)).source_doc_ref
+
+  it('is stored by every record function, and blank means none', async () => {
+    const b = await createBook(user)
+    const common = { ...args(b, 100n), sourceDocRef: '  Receipt 7 ' }
+    const tom = { ...common, counterpartyId: b.tom.id }
+    const ids = [
+      await recordMoneyIn(user.client, { ...common, categoryId: b.incomeCategory }),
+      await recordMoneyOut(user.client, { ...common, categoryId: b.expenseCategory }),
+      await recordLend(user.client, tom),
+      await recordBorrow(user.client, tom),
+      await recordRepayment(user.client, { ...tom, direction: 'in' }),
+      // Twice the amount, so that something is left to write off.
+      await recordOpeningBalance(user.client, {
+        ...tom,
+        amountMinor: 200n,
+        direction: 'owed_to_you',
+      }),
+      await recordWriteOff(user.client, tom),
+    ]
+    for (const id of ids) expect(await ref(id)).toBe('Receipt 7')
+    expect(await ref(await recordLend(user.client, { ...tom, sourceDocRef: ' ' }))).toBeNull()
+  })
+
+  it('follows a reversal unless another is named, and can be changed by an edit', async () => {
+    const b = await createBook(user)
+    const lent = { ...args(b, 100n), counterpartyId: b.tom.id, sourceDocRef: 'Contract 1' }
+
+    const first = await recordLend(user.client, lent)
+    expect(await ref(await reverseEntry(user.client, first))).toBe('Contract 1')
+
+    const second = await recordLend(user.client, lent)
+    const named = await reverseEntry(user.client, second, { sourceDocRef: 'Credit note 2' })
+    expect(await ref(named)).toBe('Credit note 2')
+
+    const third = await recordLend(user.client, lent)
+    const { reversalId, replacementId } = await editEntry(user.client, third, {
+      ...lent,
+      type: 'lend',
+      sourceDocRef: 'Contract 1b',
+    })
+    expect(await ref(reversalId)).toBe('Contract 1')
+    expect(await ref(replacementId)).toBe('Contract 1b')
+    expect(await ref(third)).toBe('Contract 1')
+  })
+
+  it('cannot be changed afterwards, even by the database owner', async () => {
+    const id = await recordLend(user.client, {
+      ...args(book, 1n),
+      counterpartyId: book.tom.id,
+    })
+    await expect(
+      pool.query(`update entries set source_doc_ref = 'later' where id = $1`, [id]),
+    ).rejects.toThrow(/only permitted change/)
+  })
+})
+
+afterAll(() => pool.end())

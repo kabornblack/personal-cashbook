@@ -290,6 +290,7 @@ export type Database = {
           replaces: string | null
           reversed_by: string | null
           reverses: string | null
+          source_doc_ref: string | null
         }
         Insert: {
           book_id: string
@@ -305,6 +306,7 @@ export type Database = {
           replaces?: string | null
           reversed_by?: string | null
           reverses?: string | null
+          source_doc_ref?: string | null
         }
         Update: {
           book_id?: string
@@ -320,6 +322,7 @@ export type Database = {
           replaces?: string | null
           reversed_by?: string | null
           reverses?: string | null
+          source_doc_ref?: string | null
         }
         Relationships: [
           {
@@ -536,16 +539,11 @@ export type Database = {
           fiscal_year: number | null
           income_minor: number | null
           net_minor: number | null
+          prior_period_expense_minor: number | null
+          prior_period_income_minor: number | null
+          prior_period_net_minor: number | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "entries_book_id_fkey"
-            columns: ["book_id"]
-            isOneToOne: false
-            referencedRelation: "books"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       v_counterparty_balances: {
         Row: {
@@ -582,6 +580,7 @@ export type Database = {
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -595,6 +594,7 @@ export type Database = {
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -609,6 +609,7 @@ export type Database = {
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -623,6 +624,7 @@ export type Database = {
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -636,6 +638,7 @@ export type Database = {
           p_direction: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -650,6 +653,7 @@ export type Database = {
           p_direction: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -662,6 +666,7 @@ export type Database = {
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_source_doc_ref?: string
         }
         Returns: string
       }
@@ -670,6 +675,7 @@ export type Database = {
           p_description?: string
           p_entry_date?: string
           p_entry_id: string
+          p_source_doc_ref?: string
           p_today?: string
         }
         Returns: string

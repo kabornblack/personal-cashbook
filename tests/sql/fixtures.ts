@@ -21,27 +21,15 @@ export async function makeUser() {
        values ($1,'fie','b','EUR') returning id`,
       [id],
     )
-    const account = (kind: string, name: string) =>
-      first('insert into accounts (book_id,kind,name) values ($1,$2,$3) returning id', [
-        book, kind, name,
-      ])
-    const cash = await account('asset', 'Cash')
-    await q(
-      `insert into accounts (book_id,kind,name,system_key) values
-         ($1,'equity','Opening balance','opening_balance'),
-         ($1,'expense','Written off','bad_debt')`,
-      [book],
-    )
-    const income = await account('income', 'Sales')
-    const expense = await account('expense', 'Fuel')
-    const category = (direction: string, accountId: string) =>
-      first(
-        `insert into categories (book_id,name,direction,account_id,account_kind)
-         values ($1,$2::text,$2::category_direction,$3,$2::text::account_kind) returning id`,
-        [book, direction, accountId],
-      )
-    const incomeCategory = await category('income', income)
-    const expenseCategory = await category('expense', expense)
+    // The book arrives with its built-in accounts and starter categories.
+    const cash = await first(`select id from accounts where book_id=$1 and system_key='cash'`, [
+      book,
+    ])
+    const category = async (name: string) =>
+      (await q('select id, account_id from categories where book_id=$1 and name=$2', [book, name]))
+        .rows[0] as { id: string; account_id: string }
+    const { id: incomeCategory, account_id: income } = await category('Sales')
+    const { id: expenseCategory, account_id: expense } = await category('Fuel')
     const tom = await first(
       `insert into counterparties (book_id,name) values ($1,'Tom') returning id`,
       [book],

@@ -30,6 +30,8 @@ interface CommonArgs {
   /** The money account used: the book's cash or bank account. */
   cashAccountId: string
   note?: string
+  /** Name and number of the source document the entry rests on, e.g. 'Invoice 42'. */
+  sourceDocRef?: string
 }
 
 export interface MoneyInArgs extends CommonArgs {
@@ -88,6 +90,7 @@ function facts(args: Omit<CommonArgs, 'cashAccountId'>) {
     p_entry_date: args.date,
     p_description: args.description,
     p_note: args.note,
+    p_source_doc_ref: args.sourceDocRef,
   }
 }
 
@@ -168,12 +171,13 @@ export async function recordWriteOff(client: LedgerClient, args: WriteOffArgs): 
 /**
  * Cancels an entry by writing its exact negation; this is "Delete" in the UI.
  * The reversal is dated like the original, or today if that date is locked.
+ * It keeps the original's source document unless you name another.
  * Resolves to the reversing entry's id.
  */
 export async function reverseEntry(
   client: LedgerClient,
   entryId: string,
-  options: { date?: string; description?: string } = {},
+  options: { date?: string; description?: string; sourceDocRef?: string } = {},
 ): Promise<string> {
   return unwrap(
     await client.rpc('reverse_entry', {
@@ -181,6 +185,7 @@ export async function reverseEntry(
       p_entry_date: options.date,
       p_description: options.description,
       p_today: localToday(),
+      p_source_doc_ref: options.sourceDocRef,
     }),
   )
 }
@@ -208,6 +213,7 @@ export async function editEntry(
         entry_date: replacement.date,
         description: replacement.description,
         note: replacement.note ?? null,
+        source_doc_ref: replacement.sourceDocRef ?? null,
         counterparty_id: replacement.counterpartyId ?? null,
         cash_account_id: some.cashAccountId ?? null,
         category_id: some.categoryId ?? null,

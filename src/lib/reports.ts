@@ -25,6 +25,10 @@ export interface YearSummary {
   incomeMinor: bigint
   expenseMinor: bigint
   netMinor: bigint
+  /** Parts of the three totals above that correct earlier fiscal years. */
+  priorPeriodIncomeMinor: bigint
+  priorPeriodExpenseMinor: bigint
+  priorPeriodNetMinor: bigint
 }
 
 /** The fiscal year containing `date`, labelled by the year it starts in. */
@@ -108,7 +112,10 @@ export async function fetchYearSummaries(
   const { data, error } = await client
     .from('v_cashbook_year_summary')
     .select(
-      'book_id, fiscal_year, currency, income_minor::text, expense_minor::text, net_minor::text',
+      `book_id, fiscal_year, currency,
+       income_minor::text, expense_minor::text, net_minor::text,
+       prior_period_income_minor::text, prior_period_expense_minor::text,
+       prior_period_net_minor::text`,
     )
     .eq('book_id', bookId)
     .eq('fiscal_year', fiscalYear)
@@ -121,5 +128,8 @@ export async function fetchYearSummaries(
     incomeMinor: BigInt(row.income_minor!),
     expenseMinor: BigInt(row.expense_minor!),
     netMinor: BigInt(row.net_minor!),
+    priorPeriodIncomeMinor: BigInt(row.prior_period_income_minor!),
+    priorPeriodExpenseMinor: BigInt(row.prior_period_expense_minor!),
+    priorPeriodNetMinor: BigInt(row.prior_period_net_minor!),
   }))
 }
