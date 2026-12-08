@@ -80,13 +80,14 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0013_year_summary_prior_periods
   0014_entry_numbering         gapless per-book entry numbers
   0015_least_privilege         what anon and authenticated may attempt at all
+  0016_align_service_role      same privileges hosted as local
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
 src/lib/signIn.ts      two-step sign-in that survives a restart
 src/App.tsx            smoke UI: code sign-in (SignIn.tsx) and one page
-scripts/               env writer, seed and hosted schema check
+scripts/               env writer, seed, hosted schema and service checks
 tests/                 API tests; tests/sql/ runs against Postgres directly
 ```
 
@@ -111,33 +112,53 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 
 ## Deploying (hosted Supabase and Vercel)
 
-**Not deployed yet.** The hosted steps are untested. Creating the project was
-refused on 2026-12-08 because the account already had two active free projects
-([limit](https://supabase.com/docs/guides/platform/billing-on-supabase); paused
-ones do not count).
+The hosted project is **personal cashbook** (ref `nqxpijlaxrqpkxkklmht`,
+`eu-west-1`). All migrations are applied. **The web app is not deployed yet.**
 
-### 1. Project and schema
+### 1. Link and schema
 
 ```sh
-supabase projects create cashbook --org-id <org-id> --region eu-north-1 --db-password <password>
-supabase link --project-ref <project-ref>
+supabase link --project-ref nqxpijlaxrqpkxkklmht
 supabase db push
 ```
 
-Keep the password in `.env.hosted` (gitignored, and excluded from Vercel uploads
-by `.vercelignore`). Do **not** run `supabase config push`: `config.toml` holds
-local URLs and a raised sign-in rate limit meant for tests.
+Both work with your CLI login; no database password is needed. Do **not** run
+`supabase config push`: `config.toml` holds local URLs and a raised sign-in rate
+limit meant for tests.
 
-Then check the hosted schema against local. Add `HOSTED_DB_URL=` (the connection
-string from the dashboard's **Connect** button) to `.env.hosted` and run, with the
-local stack started:
+**After every `supabase link`**, delete the version pins it writes, or the local
+stack tries to start the hosted service versions, fails, and can leave the local
+database unusable until `supabase stop --no-backup`:
 
 ```sh
-node --env-file=.env.local --env-file=.env.hosted scripts/schema-check.ts
+rm -f supabase/.temp/{gotrue,postgres,rest,storage}-version supabase/.temp/storage-migration
+```
+
+Check the hosted schema against local (local stack started):
+
+```sh
+node --env-file=.env.local scripts/schema-check.ts --linked
 ```
 
 It compares columns, constraints, indexes, triggers, functions, views, RLS,
-policies, privileges, the receipts bucket and the applied migrations.
+policies, privileges, default privileges, the receipts bucket and the applied
+migrations.
+
+Then check the hosted services end to end: sign-in, refusals, receipt upload and
+account deletion. It makes two throwaway users, removes them, and sends no mail.
+
+```sh
+node --env-file=.env.hosted scripts/hosted-check.ts
+```
+
+`.env.hosted` (gitignored, and excluded from Vercel uploads by `.vercelignore`)
+needs these, from the dashboard under **Project Settings**, **API Keys**:
+
+| Line | Value |
+|---|---|
+| `HOSTED_SUPABASE_URL` | `https://nqxpijlaxrqpkxkklmht.supabase.co` |
+| `HOSTED_ANON_KEY` | the publishable (or legacy `anon`) key |
+| `HOSTED_SERVICE_ROLE_KEY` | a secret (or legacy `service_role`) key. Only this check uses it; delete the line afterwards if you like |
 
 ### 2. Email through Resend
 
@@ -194,7 +215,6 @@ vercel --prod
 | `VITE_SUPABASE_ANON_KEY` | Vercel | the anon (publishable) key; public by design |
 | `SUPABASE_SERVICE_ROLE_KEY` | local tests only | **never** set it in Vercel or commit it |
 | `SUPABASE_DB_URL` | local tests only | not needed by the app |
-| `HOSTED_DB_URL` | `.env.hosted` only | for the schema check; contains the password |
 
 `VITE_` values are built into the bundle, so redeploy after changing one. Check
 that the URL opens in a private window without a Vercel login.

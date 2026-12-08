@@ -437,3 +437,12 @@ AA. ACCEPTED TRADE-OFF: the sign-in screen reveals whether an address has an
    account (see X). The alternative, not built yet: always reply "code sent", and
    let the email say that no account exists and offer to create one. REVISIT
    BEFORE ANY PUBLIC LAUNCH.
+
+## Slice 5 decisions
+
+AB. HOSTED MATCHES LOCAL. Schema changes reach the hosted project only by
+   migration, never through the dashboard. scripts/schema-check.ts must report no
+   drift after every push. Hosted projects start with broader default grants than
+   local, so a migration must state the privileges it wants, not assume them.
+   service_role may not execute our functions or write through our views. "Confirm
+   email" is on in both places.
