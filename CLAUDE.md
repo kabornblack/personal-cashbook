@@ -376,3 +376,27 @@ Q. RECORD RETENTION. Per Estonian Tax and Customs Board guidance (Accounting Act
 
 R. CI. Every push to main and every pull request runs typecheck, build and the
    full test suite against a Supabase stack. Any failure fails the build.
+
+## Slice 3 decisions
+
+S. ENTRY NUMBERS. entries.entry_number is sequential and gapless within a book,
+   starting at 1. The counter is books.last_entry_number, advanced under the book's
+   row lock in the same transaction as the entry. A trigger assigns it, so no
+   caller can set or change it. Reversals and replacements take their own numbers.
+   Numbers follow the order of recording: a backdated entry gets the next number,
+   not one that fits its date. Every ledger function locks the book before locking
+   anything else; a new one must do the same.
+
+T. PÄEVARAAMAT. Any export that claims to be a päevaraamat must carry, for every
+   entry: the entry number, the date, the source document reference, the amounts
+   and a short explanation. We do NOT make that claim until an accountant has
+   reviewed a sample.
+
+U. SIGN-IN SURVIVES A RELOAD. The pending email and the code's expiry are kept in
+   sessionStorage and restored on load. An expired code is never offered.
+   OTP_TTL_SECONDS in src/lib/signIn.ts must equal the server's OTP expiry.
+
+V. DELETED ACCOUNTS ARE NAMED. If the server says a session's account is gone, say
+   "This account no longer exists". If deletion was started on this device, the
+   next sign-in for that email must not silently create a new account: it says the
+   account was deleted, and only a second request creates a new one.

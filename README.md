@@ -77,11 +77,13 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0011_write_off_equity_and_source_documents
   0012_book_defaults           accounts and categories for every new book
   0013_year_summary_prior_periods
+  0014_entry_numbering         gapless per-book entry numbers
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
-src/App.tsx            smoke UI: code sign-in and one page
+src/lib/signIn.ts      two-step sign-in that survives a reload
+src/App.tsx            smoke UI: code sign-in (SignIn.tsx) and one page
 scripts/               env writer and seed
 tests/                 API tests; tests/sql/ runs against Postgres directly
 ```
@@ -100,7 +102,8 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
   them. A new one must check ownership itself and set `search_path = ''`.
 - `purgeAccount` may only be offered after the user has taken a full export, next
   to `RETENTION_WARNING`. It is safe to call again after a failure.
-- Every export must include `source_doc_ref`, entry date, amounts and description.
+- Every export must include `entry_number`, entry date, `source_doc_ref`, amounts
+  and description.
 
 ## Deploying (hosted Supabase and Vercel)
 
@@ -176,8 +179,9 @@ been added to the home screen?
 9. Repeat 4 to 7 after Sign out, staying in Mail for a few minutes first, with Low
    Power Mode on. iOS is then more likely to discard the app in the background.
 
-The app keeps "a code was sent" only in memory, so a restart at step 6 returns to
-the email step. If that happens, report it as a failure of this test.
+The app keeps the pending address and the code's expiry in `sessionStorage`, so a
+reload returns to the code field. Whether that storage survives iOS closing the
+installed app completely is not verified; step 6 is where it would show.
 
 ## Known gaps
 
@@ -185,7 +189,8 @@ the email step. If that happens, report it as a failure of this test.
 - No write path for `transfer`, or for the opening balance of cash and bank.
 - A lock can be moved back or removed by the book's owner. It guards against
   accident, not tampering.
-- Entries have no sequential number yet.
+- No export yet. Do not call a future one a päevaraamat until an accountant has
+  reviewed a sample.
 
 ## How the project was created
 
