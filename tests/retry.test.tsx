@@ -4,7 +4,7 @@
 // will; what the real database does with a repeated request is in
 // requestIds.test.ts. Needs no database.
 import { createClient } from '@supabase/supabase-js'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -225,6 +225,39 @@ describe('a save', () => {
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(state.attempts).toHaveLength(1)
     expect(outbox(USER)).toEqual([])
+  })
+})
+
+describe('figures while a save is on its way', () => {
+  // Reads work and would answer with what the server had before the save.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300))
+
+  it('are not undone when Home opens and reads the year again', async () => {
+    const { state, client } = server()
+    const { person } = open(client)
+    await screen.findByText(/In €0|In 0/)
+    state.writes = ['down']
+    await person.click(screen.getByRole('link', { name: 'Add entry' }))
+    await person.click(screen.getByRole('button', { name: 'In' }))
+    const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
+    await person.click(pad.getByRole('button', { name: '8' }))
+    await person.click(saveButton())
+    await screen.findByText(/Not sent yet/)
+    await settle()
+    expect(screen.getByTestId('business').textContent).toContain(`In ${eur(800n)}`)
+  })
+
+  it('are not undone when the app comes back to the front', async () => {
+    const { state, client } = server()
+    state.writes = ['down']
+    const { person } = await openAdd(client)
+    await lend(person)
+    await screen.findByText(/Not sent yet/)
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await settle()
+    focusManager.setFocused(undefined)
+    expect(screen.getByTestId('person-Tom').textContent).toContain(eur(6_000n))
   })
 })
 

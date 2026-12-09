@@ -13,7 +13,7 @@ import {
 } from '../lib/reports.ts'
 import { Figure } from '../ui/Figure.tsx'
 import { Avatar } from '../ui/parts.tsx'
-import { yearKey } from '../useRecordEntry.ts'
+import { useReadBetweenSaves, yearKey } from '../useRecordEntry.ts'
 
 const ACTIVITY: Record<Activity['kind'], string> = {
   lend: 'Lent',
@@ -185,6 +185,7 @@ function BusinessYear({
   const book = setup.books.find((b) => b.kind === 'fie')
   const year = yearOf(isoDate(), book?.fiscalYearStartMonth ?? 1)
   const saved = `year.${book?.id}.${year}`
+  const between = useReadBetweenSaves()
   const summary = useQuery({
     queryKey: yearKey(book?.id ?? '', year),
     queryFn: async () => {
@@ -192,7 +193,7 @@ function BusinessYear({
       writeCache(userId, saved, rows)
       return rows
     },
-    enabled: book !== undefined,
+    enabled: (query) => book !== undefined && between(query),
     initialData: () => readCache<YearSummary[]>(userId, saved),
     // Old as far as the query is concerned, so it is fetched again at once.
     initialDataUpdatedAt: 0,

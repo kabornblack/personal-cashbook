@@ -504,7 +504,8 @@ AH. REQUEST IDS. Every ledger RPC takes an optional p_request_id. It is UNIQUE P
 
 AI. LOST ANSWERS ARE RETRIED, REFUSALS ARE NOT (isTransient in src/lib/ledger).
    Unsent entries are kept on the device (the outbox in src/lib/device.ts) until
-   the database answers, including across sign-out.
+   the database answers, including across sign-out. While one is in flight, balances and totals are not
+   re-read (useReadBetweenSaves), or an answer without it would undo it on screen.
 
 AJ. ON-DEVICE CACHE. Books, accounts, categories, people and the year's totals are
    kept per user so the app opens and saves without waiting. It is only a copy:

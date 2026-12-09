@@ -10,7 +10,7 @@ import { AddEntry } from './screens/AddEntry.tsx'
 import { Home } from './screens/Home.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { SettingsIcon } from './ui/parts.tsx'
-import { mutationKey, peopleKey, useRecordEntry } from './useRecordEntry.ts'
+import { mutationKey, peopleKey, useReadBetweenSaves, useRecordEntry } from './useRecordEntry.ts'
 
 const subscribe = (changed: () => void) => {
   window.addEventListener('hashchange', changed)
@@ -40,8 +40,10 @@ const what = (draft: Draft) =>
 
 /** A query that starts from what this device last read, and refreshes at once. */
 function useCached<T>(userId: string, key: readonly string[], name: string, fetch: () => Promise<T>) {
+  const enabled = useReadBetweenSaves()
   return useQuery({
     queryKey: key,
+    enabled,
     queryFn: async () => {
       const data = await fetch()
       writeCache(userId, name, data)

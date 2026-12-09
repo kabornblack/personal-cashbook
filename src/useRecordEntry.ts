@@ -3,7 +3,7 @@
 // refusal puts the figures back. Lives above the screens, so it outlasts the Add
 // screen closing, and unsent entries are kept on the device, so it outlasts the
 // app closing too.
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { dropFromOutbox, keepInOutbox, outbox, writeCache } from './lib/device.ts'
 import { applyToPeople, applyToYear, type Draft, record, yearOf } from './lib/entry.ts'
@@ -16,6 +16,19 @@ export const mutationKey = ['record-entry'] as const
 
 /** Sooner at first, then every ten seconds, so a returned connection is soon used. */
 const retryDelay = (attempt: number) => Math.min(1000 * 2 ** attempt, 10_000)
+
+/**
+ * For the `enabled` option of a query whose figures a save changes. While one is
+ * on its way the server's answer may not include it, and would undo on screen
+ * what was just entered, so nothing is read again until it settles. A first read,
+ * with nothing to show yet, still goes ahead.
+ */
+export function useReadBetweenSaves() {
+  // Read during render, so a screen opened by Save already knows.
+  const saving = useIsMutating({ mutationKey }) > 0
+  return (query: { state: { data: unknown } }) =>
+    !saving || query.state.data === undefined
+}
 
 export function useRecordEntry(
   client: LedgerClient,
