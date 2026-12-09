@@ -146,22 +146,17 @@ tests/                 API tests; tests/sql/ runs against Postgres directly.
 ## Deploying (hosted Supabase and Vercel)
 
 The hosted project is **personal cashbook** (ref `nqxpijlaxrqpkxkklmht`,
-`eu-west-1`). Migrations up to 0016 are applied; **0017 and 0018 are not**, and
-the app needs both, so push them before deploying. **The web app is not deployed
-yet.**
+`eu-west-1`). Migrations through 0018 are applied (0017 and 0018 on
+2026-12-09, and `schema-check` then reported 424 facts compared, 0 missing, 0 extra,
+0 forbidden). **The web app is not deployed yet.**
 
 ### The order, in one pass
 
-State when this was written: the CLI is logged in and the project is linked;
-`supabase db push --dry-run` lists exactly 0017 and 0018 as pending; and
-`schema-check` against the hosted project reports only what those two migrations
-change (request-id columns and constraint, the new function versions, the dropped
-name index), with no difference in privileges, RLS or policies. Nothing has been
-pushed.
+Step 1 is done. The CLI is logged in and the project is linked.
 
 | # | Step | Who | Needs |
 |---|---|---|---|
-| 1 | `npm run hosted:push`: asks to confirm, applies 0017 then 0018, then runs the schema check, which must print nothing and exit 0 | Claude, once told to | local stack running (`supabase start`); the CLI login, already in place |
+| 1 | **Done 2026-12-09.** `npm run hosted:push`: applies pending migrations, then the schema check, which must exit 0. Run it again after any new migration | Claude | local stack running (`supabase start`); the CLI login |
 | 2 | Fill `HOSTED_ANON_KEY` and `HOSTED_SERVICE_ROLE_KEY` in `.env.hosted` (dashboard, **Project Settings**, **API Keys**) | you | nothing from me; do not paste them anywhere else |
 | 3 | `node --env-file=.env.hosted scripts/hosted-check.ts`: sign-in, refusals, receipts, deletion, end to end | Claude | step 2 |
 | 4 | Resend API key into the dashboard's SMTP settings; the two email templates; OTP length 6 and expiry 600; Confirm email on (sections 2 and 3 below) | you, in the dashboard | a Resend account |

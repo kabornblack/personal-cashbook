@@ -562,7 +562,7 @@ AP. STARTUP BUDGET. scripts/check-budget.ts runs at the end of `npm run build`
    the first paint is in it. Raise the number only on purpose.
 
 ## Before any deploy
-Apply migrations 0017 and 0018 to the hosted project (`npm run hosted:push`, which
-runs scripts/schema-check.ts afterwards). Not done yet: the app on this branch does
-not work against a database without them. The order of the whole pass is in the
-README, "The order, in one pass".
+Hosted has migrations through 0018 (applied 2026-12-09; scripts/schema-check.ts
+clean). A new migration reaches it with `npm run hosted:push`, which runs the schema
+check afterwards. The order of the rest of the pass is in the README, "The order,
+in one pass".

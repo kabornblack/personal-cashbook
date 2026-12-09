@@ -5,13 +5,20 @@
 // requestIds.test.ts. Needs no database.
 import { createClient } from '@supabase/supabase-js'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearCache, outbox } from '../src/lib/device.ts'
 import type { Draft } from '../src/lib/entry.ts'
 import { formatMoney, isTransient, LedgerError, type LedgerClient } from '../src/lib/ledger/index.ts'
 import { app } from './app.tsx'
+
+// A wait here is for a state, not for a time: it ends the moment the state holds. What
+// it waits on is real I/O (the app loading, the database answering), which on a busy
+// machine takes longer than the 1 s default; that default made this suite flaky.
+configure({ asyncUtilTimeout: 10_000 })
+// Likewise a test's own ceiling: it exists to catch a hang, not to time the app.
+vi.setConfig({ testTimeout: 60_000 })
 
 const eur = (minor: bigint) => formatMoney(minor, 'EUR')
 const USER = 'user-1'

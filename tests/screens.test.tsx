@@ -3,13 +3,20 @@
 // each shape writes, what the screen shows before the server answers, and what
 // happens when the write fails.
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { outbox } from '../src/lib/device.ts'
 import { formatMoney } from '../src/lib/ledger/index.ts'
 import { app } from './app.tsx'
 import { createUser, must, pool, postingsOf, type User } from './helpers.ts'
+
+// A wait here is for a state, not for a time: it ends the moment the state holds. What
+// it waits on is real I/O (the app loading, the database answering), which on a busy
+// machine takes longer than the 1 s default; that default made this suite flaky.
+configure({ asyncUtilTimeout: 10_000 })
+// Likewise a test's own ceiling: it exists to catch a hang, not to time the app.
+vi.setConfig({ testTimeout: 60_000 })
 
 type Gate = (url: string) => Promise<Response | null>
 
