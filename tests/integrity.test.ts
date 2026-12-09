@@ -323,6 +323,13 @@ describe('accounts keep their meaning', () => {
     expect(error?.message).toMatch(/cannot be changed/)
   })
 
+  it('lets two people share a name, each with an account of their own', async () => {
+    const one = await book.counterparty('Twin')
+    const two = await book.counterparty('twin')
+    expect(one.id).not.toBe(two.id)
+    expect(one.accountId).not.toBe(two.accountId)
+  })
+
   it('keeps exactly one account per counterparty', async () => {
     const ann = await book.counterparty('Ann')
     const accounts = () =>

@@ -87,17 +87,7 @@ export function keepInOutbox(userId: string, item: Queued) {
   write(OUTBOX + userId, [...outbox(userId).filter((d) => d.requestId !== item.requestId), item])
 }
 
-/** For entries not yet sent that name a person who turned out to have another id. */
-export function renameInOutbox(userId: string, from: string, to: string) {
-  write(
-    OUTBOX + userId,
-    outbox(userId).map((item) =>
-      'person' in item && item.person?.id === from
-        ? { ...item, person: { ...item.person, id: to } }
-        : item,
-    ),
-  )
-}
+
 
 export function dropFromOutbox(userId: string, requestId: string) {
   write(

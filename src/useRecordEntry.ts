@@ -10,7 +10,6 @@ import {
   dropFromOutbox,
   keepInOutbox,
   outbox,
-  renameInOutbox,
   uncachePerson,
   writeCache,
 } from './lib/device.ts'
@@ -61,13 +60,6 @@ export function useRecordEntry(
   // the figures: the server may already have them.
   const resumed = useRef(new Set<string>())
   const resumedOnce = useRef(false)
-  // People the server knows under another id than the one chosen here.
-  const renamed = useRef(new Map<string, string>())
-
-  function asSent(draft: Draft): Draft {
-    const to = draft.person && renamed.current.get(draft.person.id)
-    return to ? { ...draft, person: { ...draft.person!, id: to } } : draft
-  }
 
   function unlist(id: string) {
     uncachePerson(userId, id)
@@ -100,7 +92,7 @@ export function useRecordEntry(
       if (!alive.current) return Promise.reject(new Error('Stopped'))
       return isNewPerson(item)
         ? addPerson(client, { id: item.requestId, bookId: item.bookId, name: item.name })
-        : record(client, asSent(item))
+        : record(client, item)
     },
     onMutate: async (item): Promise<{ before?: Person }> => {
       keepInOutbox(userId, item)
@@ -127,13 +119,8 @@ export function useRecordEntry(
       apply(draft, 1n)
       return { before }
     },
-    onSuccess: (id, item) => {
+    onSuccess: (_, item) => {
       dropFromOutbox(userId, item.requestId)
-      if (isNewPerson(item) && id !== item.requestId) {
-        renamed.current.set(item.requestId, id)
-        renameInOutbox(userId, item.requestId, id)
-        if (alive.current) unlist(item.requestId)
-      }
       // So that closing the app now does not reopen it on the old figures.
       const people = cache.getQueryData<Person[]>(peopleKey)
       if (alive.current && people && cache.isMutating({ mutationKey }) === 1) {
@@ -147,7 +134,7 @@ export function useRecordEntry(
         unlist(item.requestId)
         return onFailed(item, error)
       }
-      const draft = asSent(item)
+      const draft = item
       if (!resumed.current.has(draft.requestId)) {
         apply(draft, -1n)
         const before = context?.before

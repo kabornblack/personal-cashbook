@@ -431,11 +431,17 @@ describe('without a connection', () => {
 
 describe('a new person without a connection', () => {
   /** A returning user, then no connection; `sent` lists the writes that got out. */
-  async function returning() {
+  async function returning(known: string[] = []) {
     const { user, control } = await newUser()
+    if (known.length > 0) {
+      const book = must(await user.client.from('books').select('id').eq('kind', 'personal').single())
+      for (const name of known) {
+        must(await user.client.from('counterparties').insert({ book_id: book.id, name }).select('id'))
+      }
+    }
     const first = mount(user)
     // One visit with a connection fills what the device remembers.
-    await screen.findByRole('link', { name: 'Record an earlier debt' })
+    await screen.findAllByRole('link', { name: /earlier debt/ })
     first.close()
 
     const sent: string[] = []
@@ -543,29 +549,88 @@ describe('a new person without a connection', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   }, 40_000)
 
-  it('who turns out to exist already is that person, not a second one', async () => {
-    const { user, offline, online } = await returning()
-    // Added meanwhile from somewhere else, which this device has not seen.
-    const book = must(await user.client.from('books').select('id').eq('kind', 'personal').single())
-    const theirs = must(
-      await user.client
-        .from('counterparties')
-        .insert({ book_id: book.id, name: 'Mart' })
-        .select('id')
-        .single(),
-    ).id
+  /** The device knows a Mart; offline, a second Mart is typed in. */
+  async function typeAnotherMart() {
+    const { user, offline, online } = await returning(['Mart'])
     offline()
     window.location.hash = '#/add'
     const app_ = mount(user)
-    await lendToNew(app_.person, 'mart')
-    await screen.findByText(/Not sent yet/)
+    await keys(app_.person, '50')
+    await app_.person.click(screen.getByTestId('second-row'))
+    const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
+    await app_.person.type(sheet.getByLabelText('Name'), 'mart')
+    await app_.person.click(sheet.getByRole('button', { name: 'Add “mart”' }))
+    // From the cached people alone: the question, not a merge and not a second Mart.
+    const asked = within(await screen.findByRole('group', { name: 'Same person?' }))
+    expect(asked.getByText(/Is this the same person/)).toBeTruthy()
+    expect(queued(user)).toEqual([])
+    return { user, online, sheet, asked, person: app_.person }
+  }
+
+  it('is asked about when the name is one already known, and "yes" adds no one', async () => {
+    const { user, online, asked, person } = await typeAnotherMart()
+    await person.click(asked.getByRole('button', { name: /^Yes, Mart/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(saveButton().textContent).toBe(`Save — Mart owes you ${eur(5_000n)}`))
+    await person.click(saveButton())
+    expect(queued(user)).toEqual(['lent'])
 
     online()
     await waitFor(() => expect(outbox(user.id)).toEqual([]), { timeout: 25_000 })
-    expect(await storedPeople(user)).toEqual([{ id: theirs, name: 'Mart' }])
+    expect(await storedPeople(user)).toHaveLength(1)
     expect(await ledger(user)).toMatchObject([
       { kind: 'lend', postings: [['Mart', 5_000n], ['default', -5_000n]] },
     ])
+  }, 40_000)
+
+  it('is asked about when the name is one already known, and "no" makes a second person', async () => {
+    const { user, online, asked, person } = await typeAnotherMart()
+    await person.click(asked.getByRole('button', { name: 'No, a different mart' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(saveButton().textContent).toBe(`Save — mart owes you ${eur(5_000n)}`))
+    await person.click(saveButton())
+    expect(queued(user)).toEqual(['person', 'lent'])
+
+    online()
+    await waitFor(() => expect(outbox(user.id)).toEqual([]), { timeout: 25_000 })
+    const people = await storedPeople(user)
+    expect(people.map((p) => p.name).sort()).toEqual(['Mart', 'mart'])
+    // The loan went to the new one, and the old Mart's ledger is untouched.
+    const loans = (
+      await pool.query<{ counterparty_id: string }>(
+        'select counterparty_id from entries e join books b on b.id = e.book_id where b.owner_id = $1',
+        [user.id],
+      )
+    ).rows
+    expect(loans).toEqual([{ counterparty_id: people.find((p) => p.name === 'mart')!.id }])
     expect(screen.queryByRole('alert')).toBeNull()
   }, 40_000)
+
+  it('tells two people of one name apart by what they owe', async () => {
+    const { user } = await returning(['Mart', 'Mart'])
+    const { client } = user
+    const [first] = must(await client.from('counterparties').select('id').order('created_at'))
+    const book = must(await client.from('books').select('id').eq('kind', 'personal').single()).id
+    const account = must(
+      await client.from('accounts').select('id').eq('book_id', book).eq('system_key', 'default').single(),
+    ).id
+    must(
+      await client.rpc('record_lend', {
+        p_book_id: book,
+        p_amount_minor: 2_500,
+        p_currency: 'EUR',
+        p_entry_date: '2026-12-01',
+        p_description: 'Lent to Mart',
+        p_counterparty_id: first!.id,
+        p_account_id: account,
+      }),
+    )
+    window.location.hash = '#/add'
+    mount(user)
+    const chips = within(await screen.findByRole('group', { name: 'Recent people' }))
+    expect(chips.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      `Martowes you ${eur(2_500n)}`,
+      'Other',
+    ])
+  }, 30_000)
 })

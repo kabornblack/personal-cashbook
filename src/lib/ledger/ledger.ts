@@ -133,28 +133,22 @@ function localToday(): string {
  * is created by the database.
  *
  * The caller chooses the id (a random UUID), so that entries can name a person
- * not yet sent, and sending the same id again changes nothing. Resolves to the id
- * the person has: if the book already holds someone of that name, which it allows
- * only once, theirs.
+ * not yet sent, and sending the same id again changes nothing. Two people may
+ * share a name: whether a new name is someone already known is the user's
+ * question to answer (see Picker), never this function's.
  */
 export async function addPerson(
   client: LedgerClient,
   args: { id: string; bookId: string; name: string },
 ): Promise<string> {
-  const name = args.name.trim()
   const { error } = await client
     .from('counterparties')
-    .upsert({ id: args.id, book_id: args.bookId, name }, { onConflict: 'id', ignoreDuplicates: true })
-  if (!error) return args.id
-  // unique_violation: with the id excused above, it can only be the name.
-  if (error.code === '23505') {
-    const others = unwrap(
-      await client.from('counterparties').select('id, name').eq('book_id', args.bookId),
+    .upsert(
+      { id: args.id, book_id: args.bookId, name: args.name.trim() },
+      { onConflict: 'id', ignoreDuplicates: true },
     )
-    const same = others.find((p) => p.name.toLowerCase() === name.toLowerCase())
-    if (same) return same.id
-  }
-  throw new LedgerError(error.message, error.code)
+  if (error) throw new LedgerError(error.message, error.code)
+  return args.id
 }
 
 /** Each function resolves to the new entry's id. */

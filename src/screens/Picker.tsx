@@ -6,6 +6,8 @@ import { Avatar } from '../ui/parts.tsx'
 export interface Choice {
   id: string
   name: string
+  /** What tells two people of one name apart. */
+  detail?: string
 }
 
 export function Picker({
@@ -21,13 +23,17 @@ export function Picker({
   avatars?: boolean
   onPick: (id: string) => void
   onClose: () => void
-  /** When given, a name that is not in the list can be added. */
+  /** When given, a name can be added. If the list has it already, the user is asked. */
   onCreate?: (name: string) => void
 }) {
   const [typed, setTyped] = useState('')
   const wanted = typed.trim().toLowerCase()
   const shown = choices.filter((c) => c.name.toLowerCase().includes(wanted))
-  const exact = choices.find((c) => c.name.toLowerCase() === wanted)
+  const same = choices.filter((c) => c.name.toLowerCase() === wanted)
+  // Names that appear twice in the list, which need their detail beside them.
+  const shared = (c: Choice) =>
+    choices.filter((o) => o.name.toLowerCase() === c.name.toLowerCase()).length > 1
+  const [asking, setAsking] = useState(false)
 
   useEffect(() => {
     const escape = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -37,8 +43,10 @@ export function Picker({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (exact) return onPick(exact.id)
-    if (onCreate && wanted !== '') onCreate(typed.trim())
+    if (!onCreate || wanted === '') return
+    // Only the user can say whether it is the same person.
+    if (same.length > 0) return setAsking(true)
+    onCreate(typed.trim())
   }
 
   return (
@@ -62,18 +70,45 @@ export function Picker({
               <input
                 className="mt-1 block min-h-12 w-full rounded-control border border-line bg-surface px-4 text-base text-ink"
                 value={typed}
-                onChange={(e) => setTyped(e.target.value)}
+                onChange={(e) => {
+                  setTyped(e.target.value)
+                  setAsking(false)
+                }}
                 autoCapitalize="words"
                 autoComplete="off"
                 enterKeyHint="done"
               />
             </label>
-            {wanted !== '' && !exact && (
-              <button
-                className="mt-2 min-h-12 w-full rounded-control bg-primary font-semibold text-surface active:bg-deep"
-              >
+            {wanted !== '' && !asking && (
+              <button className="mt-2 min-h-12 w-full rounded-control bg-primary font-semibold text-surface active:bg-deep">
                 Add “{typed.trim()}”
               </button>
+            )}
+            {asking && (
+              <div role="group" aria-label="Same person?" className="mt-3 rounded-card border border-line bg-surface p-3">
+                <p className="text-sm">
+                  You already have {same.length > 1 ? 'people' : 'someone'} called “{typed.trim()}”.
+                  Is this the same person?
+                </p>
+                {same.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="mt-2 min-h-12 w-full rounded-control border border-line bg-ground px-3 text-left font-medium"
+                    onClick={() => onPick(c.id)}
+                  >
+                    Yes, {c.name}
+                    {c.detail && <span className="font-normal text-muted"> — {c.detail}</span>}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="mt-2 min-h-12 w-full rounded-control bg-primary px-3 font-semibold text-surface active:bg-deep"
+                  onClick={() => onCreate(typed.trim())}
+                >
+                  No, a different {typed.trim()}
+                </button>
+              </div>
             )}
           </form>
         )}
@@ -86,7 +121,12 @@ export function Picker({
                 onClick={() => onPick(choice.id)}
               >
                 {avatars && <Avatar name={choice.name} />}
-                <span className="flex-1 truncate font-medium">{choice.name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{choice.name}</span>
+                  {choice.detail && shared(choice) && (
+                    <span className="block truncate text-sm text-muted">{choice.detail}</span>
+                  )}
+                </span>
               </button>
             </li>
           ))}

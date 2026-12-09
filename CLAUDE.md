@@ -75,7 +75,7 @@ counterparties
   note        text        NULL
   created_at  timestamptz NOT NULL DEFAULT now()
   archived_at timestamptz NULL
-  UNIQUE INDEX (book_id, lower(name))
+  -- no unique index on name: two people may share one (AN, reversed in slice 10)
 
 accounts
   id              uuid PK
@@ -530,10 +530,23 @@ AM. HOW CHANGES LAND. Work on a branch, open a pull request, wait for CI to be
 AN. PEOPLE ARE QUEUED LIKE ENTRIES. A person added on the Add screen gets a
    client-generated id and is queued in the same outbox and the same one-at-a-time
    mutation as entries, so it is sent before any entry that names it. addPerson
-   takes that id and is idempotent: sending it again changes nothing. If the book
-   already holds someone of that name (the book allows one, case-insensitively),
-   the person IS that one: addPerson returns their id and the unsent entries are
-   rewritten to it. Nothing is refused for a duplicate name.
+   takes that id and is idempotent: sending it again changes nothing.
+   REVERSED IN PART (slice 10): the first version let the unique name index decide
+   a name clash, by treating the new person as the existing one. That forced a
+   choice between silently merging two different people's ledgers and, had it
+   refused instead, silently dropping an entry recorded offline. Neither is
+   acceptable, and two contacts may legitimately share a name. Migration 0018
+   drops the index (counterparties_book_name_key); addPerson no longer looks at
+   names. See AQ.
+
+AQ. SAME NAME, ASKED NOT ASSUMED. When a name typed in the picker matches, case
+   insensitively, a person in the cached list for that book, the app asks "Is this
+   the same person?": "Yes" picks the existing person and adds no one, "No" adds a
+   new one. It works offline, from the cache alone. A merge is only ever the
+   user's explicit choice. People who share a name are told apart by what they owe
+   (owes you / you owe / settled / nothing recorded yet) wherever they are listed.
+   A name added elsewhere that this device has not seen yet cannot be asked about,
+   and becomes a second person of that name; that is accepted.
 
 AO. FIRST PAINT. The Add screen paints from src/Front.tsx with only React, the
    tokens, the keypad and the people cached on the device. supabase-js, TanStack
@@ -549,5 +562,7 @@ AP. STARTUP BUDGET. scripts/check-budget.ts runs at the end of `npm run build`
    the first paint is in it. Raise the number only on purpose.
 
 ## Before any deploy
-Apply migration 0017 to the hosted project, then run scripts/schema-check.ts. Not
-done yet: the app on this branch does not work against a database without it.
+Apply migrations 0017 and 0018 to the hosted project (`npm run hosted:push`, which
+runs scripts/schema-check.ts afterwards). Not done yet: the app on this branch does
+not work against a database without them. The order of the whole pass is in the
+README, "The order, in one pass".

@@ -84,6 +84,19 @@ export function AddEntry({
   // One tap for whoever was dealt with lately. Someone chosen from the full list
   // takes the first place, so the choice is always in view.
   const recent = [...choosable].sort(recentFirst)
+  // Two people may share a name; what they owe tells them apart.
+  const detail = (p: Person) => {
+    const owed = balanceIn(p, currency)
+    return owed > 0n
+      ? `owes you ${formatMoney(owed, currency)}`
+      : owed < 0n
+        ? `you owe ${formatMoney(-owed, currency)}`
+        : p.lastActivity
+          ? 'settled'
+          : 'nothing recorded yet'
+  }
+  const shared = (p: Person) =>
+    choosable.filter((q) => q.name.toLowerCase() === p.name.toLowerCase()).length > 1
   const latest = recent.filter((p) => p.lastActivity).slice(0, 3)
   const chips = person && !latest.includes(person) ? [person, ...latest.slice(0, 2)] : latest
 
@@ -278,6 +291,7 @@ export function AddEntry({
                 }`}
               >
                 <span className="block truncate">{p.name}</span>
+                {shared(p) && <span className="block truncate text-xs font-normal opacity-80">{detail(p)}</span>}
               </button>
             ))}
             <button
@@ -389,7 +403,7 @@ export function AddEntry({
         <Picker
           title="Who?"
           avatars
-          choices={recent.map((p) => ({ id: p.counterpartyId, name: p.name }))}
+          choices={recent.map((p) => ({ id: p.counterpartyId, name: p.name, detail: detail(p) }))}
           onPick={(id) => {
             setPersonId(id)
             setPicking(false)
