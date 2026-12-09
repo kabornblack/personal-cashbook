@@ -79,45 +79,44 @@ export function Shell({ client, userId }: { client: LedgerClient; userId: string
   const waiting = held ? sending : []
 
   const drop = (failure: Failure) => setFailures((list) => list.filter((f) => f !== failure))
-  const alerts = [
-    ...waiting.map(({ draft }) => (
-      <div
-        key={draft.requestId}
-        role="status"
-        className="mb-3 rounded-card border border-line bg-surface p-4 text-sm"
-      >
-        Not sent yet: {what(draft)}. It is kept on this device and sent again until it gets through.
-      </div>
-    )),
-    ...failures.map((failure) => (
-      <div
-        key={failure.draft.requestId}
-        role="alert"
-        className="mb-3 rounded-card border border-negative bg-surface p-4"
-      >
-        <p className="text-sm">{failure.message}</p>
-        <div className="mt-1 flex gap-4">
-          {!failure.final && (
-            <button
-              type="button"
-              className="min-h-11 font-semibold text-primary"
-              // Nothing was written, so this opens it to be saved afresh.
-              onClick={() => {
-                drop(failure)
-                setRetry(failure.draft)
-                window.location.hash = failure.draft.shape.startsWith('owed') ? '/opening' : '/add'
-              }}
-            >
-              Try again
-            </button>
-          )}
-          <button type="button" className="min-h-11 text-muted" onClick={() => drop(failure)}>
-            Dismiss
+  // Home lists them; the Add screen only counts them, to keep Save in view.
+  const notices = waiting.map(({ draft }) => (
+    <div
+      key={draft.requestId}
+      role="status"
+      className="mb-3 rounded-card border border-line bg-surface p-4 text-sm"
+    >
+      Not sent yet: {what(draft)}. It is kept on this device and sent again until it gets through.
+    </div>
+  ))
+  const alerts = failures.map((failure) => (
+    <div
+      key={failure.draft.requestId}
+      role="alert"
+      className="mb-3 rounded-card border border-negative bg-surface p-4"
+    >
+      <p className="text-sm">{failure.message}</p>
+      <div className="mt-1 flex gap-4">
+        {!failure.final && (
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-primary"
+            // Nothing was written, so this opens it to be saved afresh.
+            onClick={() => {
+              drop(failure)
+              setRetry(failure.draft)
+              window.location.hash = failure.draft.shape.startsWith('owed') ? '/opening' : '/add'
+            }}
+          >
+            Try again
           </button>
-        </div>
+        )}
+        <button type="button" className="min-h-11 text-muted" onClick={() => drop(failure)}>
+          Dismiss
+        </button>
       </div>
-    )),
-  ]
+    </div>
+  ))
 
   // Without a connection a query waits or retries for a long while, which must
   // not read as "Loading…".
@@ -142,6 +141,7 @@ export function Shell({ client, userId }: { client: LedgerClient; userId: string
           opening={opening}
           initial={retry}
           unavailable={unavailable}
+          unsent={waiting.length}
           onSave={(draft) => {
             entry.save(draft)
             if (!opening) {
@@ -168,6 +168,7 @@ export function Shell({ client, userId }: { client: LedgerClient; userId: string
         </a>
       </header>
 
+      {notices}
       {alerts}
       {offline && setup.data && people.data && (
         <p role="status" className="mb-3 text-sm text-muted">

@@ -179,6 +179,11 @@ describe('a save', () => {
     await person.click(chips().getByRole('button', { name: 'Tom' }))
     await person.click(saveButton())
     expect(await screen.findAllByText(/Not sent yet/)).toHaveLength(2)
+    // The Add screen only counts them, so that Save stays in view.
+    window.location.hash = '#/add'
+    expect(await screen.findByText('2 not sent yet')).toBeTruthy()
+    expect(screen.queryByText(/It is kept on this device/)).toBeNull()
+    window.location.hash = '#/'
 
     await waitFor(() => expect(state.entries.size).toBe(2), slowly)
     const sent = state.attempts.map((a) => a.p_amount_minor)

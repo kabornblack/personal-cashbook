@@ -42,6 +42,7 @@ export function AddEntry({
   opening = false,
   initial,
   unavailable,
+  unsent = 0,
   onSave,
 }: {
   client: LedgerClient
@@ -52,6 +53,8 @@ export function AddEntry({
   initial?: Draft
   /** Why the books and people could not be read, if they could not. */
   unavailable?: string
+  /** Earlier entries still on their way to the server. */
+  unsent?: number
   onSave: (draft: Draft) => void
 }) {
   const cache = useQueryClient()
@@ -206,9 +209,17 @@ export function AddEntry({
         <a href="#/" className={side}>
           {recorded ? 'Done' : 'Cancel'}
         </a>
-        <h1 className="font-display text-lg font-semibold">
-          {opening ? 'Earlier debts' : 'Add entry'}
-        </h1>
+        {/* In the header, so that it costs the keypad no height. */}
+        <div className="text-center">
+          <h1 className="font-display text-lg leading-6 font-semibold">
+            {opening ? 'Earlier debts' : 'Add entry'}
+          </h1>
+          {unsent > 0 && (
+            <p role="status" className="text-xs text-muted">
+              {unsent} not sent yet
+            </p>
+          )}
+        </div>
         <button type="button" className={`${side} justify-end`} disabled={!!missing} onClick={save}>
           Save
         </button>
@@ -248,7 +259,7 @@ export function AddEntry({
       </div>
 
       {info.needs === 'person' && chips.length > 0 ? (
-        <div className="min-h-16 rounded-card border border-line bg-surface px-3 py-2">
+        <div className="min-h-16 rounded-card border border-line bg-surface px-3 py-1.5">
           <p className="flex justify-between gap-2 text-xs">
             <span className="text-muted">Who</span>
             {person && balance !== 0n && (
