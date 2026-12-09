@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -13,11 +14,43 @@ const designTokens = (): Plugin => ({
   ],
 })
 
+// Records what went into every script, for scripts/check-budget.ts. Not part of
+// the app: it is written beside the build, and nothing refers to it.
+const composition = (): Plugin => ({
+  name: 'composition',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const chunks = Object.values(bundle).flatMap((item) =>
+      item.type === 'chunk'
+        ? [
+            {
+              file: item.fileName,
+              entry: item.isEntry,
+              imports: item.imports,
+              dynamicImports: item.dynamicImports,
+              bytes: Buffer.byteLength(item.code),
+              gzip: gzipSync(item.code).length,
+              modules: Object.fromEntries(
+                Object.entries(item.modules).map(([id, m]) => [id, m.renderedLength]),
+              ),
+            },
+          ]
+        : [],
+    )
+    this.emitFile({
+      type: 'asset',
+      fileName: '.vite/composition.json',
+      source: JSON.stringify(chunks, null, 1),
+    })
+  },
+})
+
 export default defineConfig({
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
   plugins: [
     designTokens(),
+    composition(),
     react(),
     tailwindcss(),
     VitePWA({

@@ -40,7 +40,7 @@ FIE book. Every new book gets its built-in accounts and starter categories.
 |---|---|
 | `npm test` | Unit, API and SQL-level tests (needs `supabase start`) |
 | `npm run typecheck` | TypeScript check. `npm test` does not typecheck |
-| `npm run build` | Typecheck and production build, with service worker |
+| `npm run build` | Typecheck, production build with service worker, then the startup budget (`scripts/check-budget.ts`) |
 | `npm run preview` | Serve the build at <http://localhost:4173> (PWA install and offline) |
 | `npm run db:reset` | Drop the local database and re-apply migrations. Then `npm run seed` |
 | `npm run gen:types` | Regenerate `src/lib/database.types.ts` after a migration |
@@ -54,8 +54,22 @@ Tests create their own users and leave them behind. `npm run db:reset` clears th
 ## Continuous integration
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push to `main`
-and every pull request: typecheck, build, then the whole test suite against a
-Supabase stack built from `supabase/migrations`. Any failure fails the run.
+and every pull request: typecheck, build (which includes the startup budget:
+see below), then the whole test suite against a Supabase stack built from
+`supabase/migrations`. Any failure fails the run.
+
+## Startup budget
+
+The Add screen is what people open the app for, so its first paint carries only
+what it needs: React, the keypad, the design tokens and the people already on the
+device. Everything else (supabase-js, TanStack Query, sign-in, Home, Settings, the
+sender) loads after that paint, in a second script. `scripts/check-budget.ts` runs
+at the end of `npm run build` and fails it if the first load is over
+`BUDGET_BYTES`, or if any of those has found its way into it. It also prints what
+is in each script. A tap made before the second script arrives is written to the
+device's outbox and handed over when it does (`src/lib/inbox.ts`).
+
+Raise `BUDGET_BYTES` only on purpose, in a pull request that says why.
 
 `npm audit` reports 4 moderate findings in `glob`/`minimatch`, reached only
 through `workbox-build` (build time, not shipped to users). Its latest release
@@ -87,10 +101,13 @@ src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
 src/lib/signIn.ts      two-step sign-in that survives a restart
-src/lib/device.ts      on-device cache, and entries not yet confirmed sent
+src/lib/device.ts      on-device cache, and people and entries not yet confirmed sent
+src/lib/inbox.ts       where screens put what was saved, before the sender has loaded
+src/lib/session.ts     whose session is stored, readable before supabase-js has loaded
+src/Front.tsx          what paints first: the Add screen, from the device's cache
 src/design/            colour, radius and font tokens (the only place for colours)
 src/lib/entry.ts       the one shape-to-book mapping; drafts and optimistic figures
-src/App.tsx            sign-in (SignIn.tsx) or the app (Shell.tsx)
+src/App.tsx            loaded after the first paint: sign-in (SignIn.tsx) or the app (Shell.tsx)
 src/screens/           Add entry, Home, the picker and a Settings placeholder
 scripts/               env writer, seed, hosted schema and service checks
 tests/                 API tests; tests/sql/ runs against Postgres directly.
@@ -110,8 +127,11 @@ tests/                 API tests; tests/sql/ runs against Postgres directly.
   amount columns as `column::text` so they never pass through a JSON number.
 - Colours come only from `src/design/tokens.ts`; use the Tailwind names. Large
   money figures use `<Figure>`. A test fails on a raw colour anywhere else.
-- Screens record entries through `src/lib/entry.ts` and add people with
-  `addPerson`. They never build postings or name a book id.
+- Screens record entries through `src/lib/entry.ts`. People are added by queueing a
+  `NewPerson` (client-generated id, sent by `addPerson` ahead of any entry that
+  names them). They never build postings or name a book id.
+- `src/Front.tsx` and everything it imports must stay free of supabase-js and
+  TanStack Query. The budget check enforces it.
 - Positive posting = debit, negative = credit.
 - A People list starts from `counterparties` (`fetchPeople`), not from the balance
   view, which has no row for someone with no postings. Do not "fix" the view.

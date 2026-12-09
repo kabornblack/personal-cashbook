@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && node scripts/check-budget.ts",
     "preview": "vite preview",
     "typecheck": "tsc",
     "test": "vitest run",

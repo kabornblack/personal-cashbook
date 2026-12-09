@@ -525,11 +525,28 @@ AM. HOW CHANGES LAND. Work on a branch, open a pull request, wait for CI to be
    green, then merge. Never push to main directly. THE USER MERGES, not the agent,
    until branch protection is on, so each slice has one place to read the diff.
 
-## Next slice, first item
-CREATE A PERSON OFFLINE. Adding a counterparty still needs a connection, which
-breaks lending to someone new, in person, with no signal. Give the counterparty a
-client-generated id and queue it like an entry, ahead of the entries that name it.
-Not built yet.
+## Slice 9 decisions
+
+AN. PEOPLE ARE QUEUED LIKE ENTRIES. A person added on the Add screen gets a
+   client-generated id and is queued in the same outbox and the same one-at-a-time
+   mutation as entries, so it is sent before any entry that names it. addPerson
+   takes that id and is idempotent: sending it again changes nothing. If the book
+   already holds someone of that name (the book allows one, case-insensitively),
+   the person IS that one: addPerson returns their id and the unsent entries are
+   rewritten to it. Nothing is refused for a duplicate name.
+
+AO. FIRST PAINT. The Add screen paints from src/Front.tsx with only React, the
+   tokens, the keypad and the people cached on the device. supabase-js, TanStack
+   Query, sign-in, Home, Settings and the sender (src/App.tsx and what it imports)
+   load after that paint, beside it, never above it, so the Add screen is not
+   rebuilt when they arrive. A save before then goes to the inbox
+   (src/lib/inbox.ts): written to the outbox at once, handed to the sender in
+   order when it connects. There is no router dependency; routes are the hash.
+
+AP. STARTUP BUDGET. scripts/check-budget.ts runs at the end of `npm run build`
+   (so in CI) and fails it when the first load (page, stylesheet, scripts; gzip)
+   exceeds BUDGET_BYTES, or when supabase-js, TanStack Query or any module behind
+   the first paint is in it. Raise the number only on purpose.
 
 ## Before any deploy
 Apply migration 0017 to the hosted project, then run scripts/schema-check.ts. Not
