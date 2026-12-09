@@ -24,3 +24,5 @@ supabase/.branches/
 
 # CI test report
 test-report.json
+
+.vercel
