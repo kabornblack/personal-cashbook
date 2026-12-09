@@ -522,3 +522,13 @@ AL. REPAYMENT DIRECTION is checked by the database: 'in' only while they owe the
 
 AM. HOW CHANGES LAND. Work on a branch, open a pull request, wait for CI to be
    green, then merge. Never push to main directly.
+
+## Next slice, first item
+CREATE A PERSON OFFLINE. Adding a counterparty still needs a connection, which
+breaks lending to someone new, in person, with no signal. Give the counterparty a
+client-generated id and queue it like an entry, ahead of the entries that name it.
+Not built yet.
+
+## Before any deploy
+Apply migration 0017 to the hosted project, then run scripts/schema-check.ts. Not
+done yet: the app on this branch does not work against a database without it.
