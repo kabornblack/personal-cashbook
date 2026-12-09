@@ -194,10 +194,13 @@ export function AddEntry({
     setPicking(false)
   }
 
+  // One line at phone width, so that Save stays in view.
   const where =
-    shape === 'repaid' && person && repayment
-      ? `${repayment === 'in' ? `${person.name} is paying you back` : `You are paying ${person.name} back`} — goes to your personal book`
-      : landsIn(shape)
+    shape === 'repaid' && person && !repayment
+      ? 'Record the loan first, or use Earlier debts'
+      : shape === 'repaid' && person
+        ? `${repayment === 'in' ? `${person.name} is paying you back` : `You are paying ${person.name} back`} — goes to your personal book`
+        : landsIn(shape)
 
   const long = money.length
   const size = long > 13 ? 'text-3xl' : long > 10 ? 'text-4xl' : 'text-5xl'

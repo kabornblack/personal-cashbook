@@ -230,6 +230,7 @@ describe('every shape, through the screen', () => {
     await shape(person, 'Repaid')
     await who(person, 'Tom')
     expect(saveButton().textContent).toBe('Nothing is owed between you and Tom')
+    expect(screen.getByText('Record the loan first, or use Earlier debts')).toBeTruthy()
     expect(saveButton().disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
     expect(await ledger(user)).toEqual([])

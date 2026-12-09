@@ -136,8 +136,8 @@ describe('posting recipes', () => {
         amountMinor,
         counterpartyId: other.id,
       })
-    await expect(repay('in')).rejects.toThrow(/cannot be their repayment/)
-    await expect(repay('out')).rejects.toThrow(/cannot be your repayment/)
+    await expect(repay('in')).rejects.toThrow(/cannot be their repayment. Record the loan first/)
+    await expect(repay('out')).rejects.toThrow(/Record the borrowing first, or use Earlier debts/)
 
     await recordLend(user.client, { ...base(), amountMinor: 500n, counterpartyId: other.id })
     await expect(repay('out')).rejects.toThrow(/cannot be your repayment/)

@@ -161,11 +161,11 @@ begin
         join public.accounts a on a.id = x.account_id
        where a.id = v_person and x.currency = v_currency;
       if v_direction = 'in' and v_owed <= 0 then
-        raise exception 'They owe you nothing in %, so this cannot be their repayment',
+        raise exception 'They owe you nothing in %, so this cannot be their repayment. Record the loan first, or use Earlier debts if the debt is from before this app.',
           v_currency using errcode = 'check_violation';
       end if;
       if v_direction = 'out' and v_owed >= 0 then
-        raise exception 'You owe them nothing in %, so this cannot be your repayment',
+        raise exception 'You owe them nothing in %, so this cannot be your repayment. Record the borrowing first, or use Earlier debts if the debt is from before this app.',
           v_currency using errcode = 'check_violation';
       end if;
       if v_direction = 'in' then

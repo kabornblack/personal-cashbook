@@ -262,6 +262,16 @@ describe('opening the app again', () => {
   }, 20_000)
 })
 
+describe('Repaid with nothing owed', () => {
+  it('says what to do instead', async () => {
+    const { client } = server()
+    const { person } = await openAdd(client)
+    await person.click(screen.getByRole('button', { name: 'Repaid' }))
+    await person.click(chips().getByRole('button', { name: 'Bo' }))
+    expect(screen.getByText('Record the loan first, or use Earlier debts')).toBeTruthy()
+  })
+})
+
 describe('recent people', () => {
   it('are one tap away, most recently dealt with first', async () => {
     const { client } = server()
