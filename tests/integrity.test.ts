@@ -30,7 +30,7 @@ beforeAll(async () => {
     currency: 'EUR',
     date: '2026-03-01',
     description: 'existing',
-    cashAccountId: book.cash,
+    accountId: book.defaultAccount,
     categoryId: book.incomeCategory,
   })
 })
@@ -57,25 +57,25 @@ async function rawEntry(lines: Array<[() => string, number, string?]>) {
   return { done, id: () => id, reachedCommit: () => reachedCommit }
 }
 
-const cash = () => book.cash
+const main = () => book.defaultAccount
 const bank = () => book.bank
 
 describe('balance (deferred to COMMIT)', () => {
   it('accepts a balanced entry built across several statements', async () => {
     const tx = await rawEntry([
       [bank, 100],
-      [cash, -60],
-      [cash, -40],
+      [main, -60],
+      [main, -40],
     ])
     await tx.done
     expect(await exists(tx.id())).toBe(true)
   })
 
   it.each([
-    ['unbalanced', [[bank, 100], [cash, -99]], /unbalanced/],
+    ['unbalanced', [[bank, 100], [main, -99]], /unbalanced/],
     ['no postings at all', [], /at least two postings/],
     ['a single posting', [[bank, 100]], /at least two postings/],
-    ['balanced only across currencies', [[bank, 100, 'EUR'], [cash, -100, 'USD']], /unbalanced/],
+    ['balanced only across currencies', [[bank, 100, 'EUR'], [main, -100, 'USD']], /unbalanced/],
   ] as Array<[string, Array<[() => string, number, string?]>, RegExp]>)(
     'rejects %s at COMMIT and keeps nothing',
     async (_name, lines, message) => {
@@ -105,7 +105,7 @@ describe('balance (deferred to COMMIT)', () => {
 describe('no late postings', () => {
   const addPair = async (query: Query) => {
     await insertPosting(query, book, entryId, book.bank, 1)
-    await insertPosting(query, book, entryId, book.cash, -1)
+    await insertPosting(query, book, entryId, book.defaultAccount, -1)
   }
 
   it('rejects even a balanced pair added to an existing entry', async () => {
@@ -126,7 +126,7 @@ describe('no late postings', () => {
         [book.id, user.id],
       )
       await insertPosting(query, book, rows[0].id, book.bank, 1)
-      await insertPosting(query, book, rows[0].id, book.cash, -1)
+      await insertPosting(query, book, rows[0].id, book.defaultAccount, -1)
       return rows[0]
     })
     expect(row).toMatchObject({ stamped: true, current_xid: true })
@@ -197,7 +197,7 @@ describe('reversals', () => {
       currency: 'EUR',
       date: '2026-03-02',
       description: 'lend',
-      cashAccountId: book.cash,
+      accountId: book.defaultAccount,
       counterpartyId: book.tom.id,
     })
 
@@ -211,7 +211,7 @@ describe('reversals', () => {
         [book.id, user.id, original],
       )
       await insertPosting(query, book, rows[0].id, book.tom.accountId, -amount)
-      await insertPosting(query, book, rows[0].id, book.cash, amount)
+      await insertPosting(query, book, rows[0].id, book.defaultAccount, amount)
       if (link) {
         await query('update public.entries set reversed_by = $1 where id = $2', [
           rows[0].id,
@@ -271,7 +271,7 @@ describe('reversals', () => {
       currency: 'EUR',
       date: '2026-05-05',
       description: 'to be reversed',
-      cashAccountId: fresh.cash,
+      accountId: fresh.defaultAccount,
     }
     const income = await recordMoneyIn(user.client, {
       ...common,
@@ -290,7 +290,7 @@ describe('reversals', () => {
     const accounts = must(
       await user.client.from('v_account_balances').select('*').eq('book_id', fresh.id),
     )
-    expect(accounts).toHaveLength(3) // cash, income, Tom
+    expect(accounts).toHaveLength(3) // default account, income, Tom
     expect(accounts.every((a) => a.balance_minor === 0)).toBe(true)
 
     const people = must(
@@ -352,7 +352,7 @@ describe('accounts keep their meaning', () => {
       currency: 'EUR',
       date: '2026-03-03',
       description: 'x',
-      cashAccountId: book.cash,
+      accountId: book.defaultAccount,
       counterpartyId: bob.id,
     })
     const { error } = await admin.from('counterparties').delete().eq('id', bob.id)

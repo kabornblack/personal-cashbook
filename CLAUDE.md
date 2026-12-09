@@ -454,17 +454,19 @@ AC. DESIGN TOKENS. src/design/tokens.ts is the only place a colour is written;
    tests/design.test.ts fails on a raw colour anywhere else. Light theme only.
 
 ```
-  ground    #F2F0E6   app background
-  surface   #FBFAF4   cards
-  tint      #DDE5D6   quiet highlight blocks
-  line      #D8D6C6   borders and dividers
-  primary   #4E6350   primary buttons, active states
-  deep      #2F4234   pressed, strong headings on tint
-  positive  #3F6B4A   money owed TO the user
-  negative  #A8572F   money the user owes (clay, deliberately not red)
-  ink       #22291F   body text
-  muted     #55604F   secondary text
-  faint     #8C9183   decoration only (see below)
+  token          value     measured contrast where it is used as text
+  ground         #F2F0E6   (background) app background
+  surface        #FBFAF4   primary 6.23 · deep 10.30            cards; text on buttons
+  tint           #DDE5D6   (background) quiet highlight blocks
+  line           #D8D6C6   (not text) borders and dividers
+  primary        #4E6350   ground 5.70 · surface 6.23 · tint 5.04    buttons, active
+  deep           #2F4234   ground 9.43 · surface 10.30 · tint 8.34   pressed, on tint
+  positive       #3F6B4A   ground 5.39 · surface 5.88 · tint 4.76    owed TO the user
+  negative       #A8572F   ground 4.52 · surface 4.94    the user owes (clay, not red)
+  negativeOnTint #8A4624   tint 5.45                     the same clay, on tint
+  ink            #22291F   ground 13.08 · surface 14.29 · tint 11.57  body text
+  muted          #55604F   ground 5.79 · surface 6.33 · tint 5.12    secondary text
+  faint          #677060   ground 4.52 · surface 4.94                metadata
 
   radius card 16px, control 12px; main action button and avatars fully round
   screen padding 21px
@@ -472,19 +474,51 @@ AC. DESIGN TOKENS. src/design/tokens.ts is the only place a colour is written;
   Inter 400/500/600: everything else
 ```
 
-   Fonts are self-hosted and precached. Text needs 4.5:1, so `faint` is never
-   used for text and `negative` is never set on `tint`. Every figure uses tabular
-   lining numerals; Fraunces has none, so src/ui/Figure.tsx gives each digit an
-   equal cell.
+   Fonts are self-hosted and precached. Text needs 4.5:1, so `faint` and plain
+   `negative` are never set on `tint`. tests/design.test.ts recomputes every
+   ratio above. Every figure uses tabular lining numerals; Fraunces has none, so
+   src/ui/Figure.tsx gives each digit an equal cell.
 
 AD. SHAPE TO BOOK. Only src/lib/entry.ts maps entry shapes to books: Lent, Borrow,
    Repaid and earlier debts go to the personal book; In and Out to the FIE book.
 
-AE. WHAT THE ADD SCREEN ASSUMES. Money moves through the book's cash account.
+AE. WHAT THE ADD SCREEN ASSUMES. Money moves through the book's default account.
    Repaid goes the way the debt does and is refused when nothing is owed. The
    description is generated; a typed note goes to `note`.
 
 AF. PEOPLE are added only through addPerson() in src/lib/ledger.
 
-AG. EARLIER DEBTS use a variant of the Add screen, reached from Home's empty
-   state, which stays open so several can be recorded in one sitting.
+AG. EARLIER DEBTS use a variant of the Add screen, reached from the People
+   header on Home (and from its empty state), which stays open so several can be
+   recorded in one sitting.
+
+## Slice 8 decisions
+
+AH. REQUEST IDS. Every ledger RPC takes an optional p_request_id. It is UNIQUE PER
+   BOOK by constraint (entries.book_id, request_id). A repeat with the same
+   contents returns what was written; with other contents it is refused with
+   SQLSTATE CB001, which the client never retries. The app mints the id when Save
+   is tapped and sends it with every attempt of that tap, across restarts. A new
+   ledger function must take it and answer repeats before checking anything else.
+   An edit's id is stored on its replacement entry.
+
+AI. LOST ANSWERS ARE RETRIED, REFUSALS ARE NOT (isTransient in src/lib/ledger).
+   Unsent entries are kept on the device (the outbox in src/lib/device.ts) until
+   the database answers, including across sign-out.
+
+AJ. ON-DEVICE CACHE. Books, accounts, categories, people and the year's totals are
+   kept per user so the app opens and saves without waiting. It is only a copy:
+   always refetched at once, and cleared on sign-out.
+
+AK. DEFAULT ACCOUNT replaces "cash" everywhere: system_key 'default' (name
+   "Default account"), parameter p_account_id, TypeScript accountId. Where the
+   sections above say `cash` as an account, read the default account. "Cash basis"
+   is unrelated and keeps its name. There is no picker.
+
+AL. REPAYMENT DIRECTION is checked by the database: 'in' only while they owe the
+   user in that currency, 'out' only while the user owes them, judged on the
+   balance when it is recorded, not on the entry's date. Overpaying is allowed.
+   The app sends unconfirmed entries one at a time, in the order they were saved.
+
+AM. HOW CHANGES LAND. Work on a branch, open a pull request, wait for CI to be
+   green, then merge. Never push to main directly.

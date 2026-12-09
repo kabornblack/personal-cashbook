@@ -81,17 +81,20 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0014_entry_numbering         gapless per-book entry numbers
   0015_least_privilege         what anon and authenticated may attempt at all
   0016_align_service_role      same privileges hosted as local
+  0017_request_ids_and_default_account
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
 src/lib/account.ts     account deletion
 src/lib/signIn.ts      two-step sign-in that survives a restart
+src/lib/device.ts      on-device cache, and entries not yet confirmed sent
 src/design/            colour, radius and font tokens (the only place for colours)
 src/lib/entry.ts       the one shape-to-book mapping; drafts and optimistic figures
 src/App.tsx            sign-in (SignIn.tsx) or the app (Shell.tsx)
 src/screens/           Add entry, Home, the picker and a Settings placeholder
 scripts/               env writer, seed, hosted schema and service checks
-tests/                 API tests; tests/sql/ runs against Postgres directly
+tests/                 API tests; tests/sql/ runs against Postgres directly.
+                       retry.test.tsx and design.test.ts need no database
 ```
 
 ## Rules for code that comes later
@@ -101,6 +104,8 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 - Write to the ledger only through `src/lib/ledger`. Signed-in users have no
   direct INSERT, UPDATE or DELETE on `entries` or `postings`.
 - "Delete" is `reverseEntry`; "Edit" is `editEntry`. Never combine calls by hand.
+- Pass a `requestId` with every write made for a user, minted once per decision
+  (one tap), and reuse it for every attempt. A new ledger function must accept it.
 - Amounts are `bigint` minor units. Use `parseAmount` and `formatMoney`. Select
   amount columns as `column::text` so they never pass through a JSON number.
 - Colours come only from `src/design/tokens.ts`; use the Tailwind names. Large
@@ -120,7 +125,8 @@ tests/                 API tests; tests/sql/ runs against Postgres directly
 ## Deploying (hosted Supabase and Vercel)
 
 The hosted project is **personal cashbook** (ref `nqxpijlaxrqpkxkklmht`,
-`eu-west-1`). All migrations are applied. **The web app is not deployed yet.**
+`eu-west-1`). Migrations up to 0016 are applied; **0017 is not**, and the app
+needs it, so push it before deploying. **The web app is not deployed yet.**
 
 ### 1. Link and schema
 
@@ -277,11 +283,15 @@ other mail apps you did not try.
 ## Known gaps
 
 - No person statement, Year, lent items or Settings screen yet. Settings holds
-  only Sign out. Earlier debts can be added only from Home's empty state.
+  only Sign out.
+- Adding a new person needs a connection; only entries are retried.
+- The home-screen shortcut to Add entry is expected to work on Android and
+  desktop, not iOS. Not tried on a device.
 - An entry cannot be edited or deleted from the screens yet.
 - The app icons predate the colour tokens.
 - No screen yet for export, account deletion, period locking or receipt upload.
-- No write path for `transfer`, or for the opening balance of cash and bank.
+- No write path for `transfer`, or for the opening balance of the default and bank
+  accounts.
 - A lock can be moved back or removed by the book's owner. It guards against
   accident, not tampering.
 - No export yet. Do not call a future one a päevaraamat until an accountant has

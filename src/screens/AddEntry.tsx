@@ -19,7 +19,7 @@ import {
   standing,
 } from '../lib/entry.ts'
 import { addPerson, currencyExponent, formatMoney, type LedgerClient } from '../lib/ledger/index.ts'
-import type { Person, Setup } from '../lib/reports.ts'
+import { type Person, recentFirst, type Setup } from '../lib/reports.ts'
 import { Figure } from '../ui/Figure.tsx'
 import { Avatar, BackspaceIcon } from '../ui/parts.tsx'
 import { peopleKey } from '../useRecordEntry.ts'
@@ -80,6 +80,12 @@ export function AddEntry({
   const person = choosable.find((p) => p.counterpartyId === personId)
   const balance = balanceIn(person, currency)
 
+  // One tap for whoever was dealt with lately. Someone chosen from the full list
+  // takes the first place, so the choice is always in view.
+  const recent = [...choosable].sort(recentFirst)
+  const latest = recent.filter((p) => p.lastActivity).slice(0, 3)
+  const chips = person && !latest.includes(person) ? [person, ...latest.slice(0, 2)] : latest
+
   const direction = shape === 'in' ? 'income' : 'expense'
   const categories = (setup?.categories ?? []).filter(
     (c) => c.bookId === book?.id && c.direction === direction,
@@ -118,13 +124,14 @@ export function AddEntry({
   function save() {
     if (missing || !book || done.current) return
     const draft: Draft = {
+      requestId: crypto.randomUUID(),
       shape,
       book,
       amountMinor: amount.minor,
       currency,
       date,
       note,
-      cashAccountId: opening ? undefined : setup!.cashAccounts[book.id],
+      accountId: opening ? undefined : setup!.defaultAccounts[book.id],
       category: info.needs === 'category' ? category : undefined,
       person:
         info.needs === 'person' ? { id: person!.counterpartyId, name: person!.name } : undefined,
@@ -240,29 +247,63 @@ export function AddEntry({
         )}
       </div>
 
-      <button
-        type="button"
-        disabled={!setup || !people}
-        onClick={() => setPicking(true)}
-        data-testid="second-row"
-        className="flex min-h-16 items-center gap-3 rounded-card border border-line bg-surface px-4 py-2 text-left"
-      >
-        {info.needs === 'person' && person && <Avatar name={person.name} />}
-        <span className="min-w-0 flex-1">
-          <span className="block text-xs text-muted">
-            {info.needs === 'person' ? 'Who' : 'Category'}
+      {info.needs === 'person' && chips.length > 0 ? (
+        <div className="min-h-16 rounded-card border border-line bg-surface px-3 py-2">
+          <p className="flex justify-between gap-2 text-xs">
+            <span className="text-muted">Who</span>
+            {person && balance !== 0n && (
+              <span className={balance > 0n ? 'text-positive' : 'text-negative'}>
+                {balance > 0n ? 'owes you ' : 'you owe '}
+                {formatMoney(balance > 0n ? balance : -balance, currency)}
+              </span>
+            )}
+          </p>
+          <div role="group" aria-label="Recent people" className="mt-1 flex gap-1.5">
+            {chips.map((p) => (
+              <button
+                key={p.counterpartyId}
+                type="button"
+                aria-pressed={p === person}
+                onClick={() => setPersonId(p.counterpartyId)}
+                className={`min-h-11 min-w-0 flex-1 rounded-control border px-2 text-sm font-medium ${
+                  p === person ? 'border-primary bg-primary text-surface' : 'border-line bg-ground'
+                }`}
+              >
+                <span className="block truncate">{p.name}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-label="Someone else"
+              onClick={() => setPicking(true)}
+              data-testid="second-row"
+              className="min-h-11 shrink-0 rounded-control border border-dashed border-muted px-3 text-sm text-muted"
+            >
+              Other
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={!setup || !people}
+          onClick={() => setPicking(true)}
+          data-testid="second-row"
+          className="flex min-h-16 items-center gap-3 rounded-card border border-line bg-surface px-4 py-2 text-left"
+        >
+          {info.needs === 'person' && person && <Avatar name={person.name} />}
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs text-muted">
+              {info.needs === 'person' ? 'Who' : 'Category'}
+            </span>
+            <span className="block truncate font-medium">
+              {info.needs === 'person'
+                ? (person?.name ?? 'Choose a person')
+                : (category?.name ?? '—')}
+            </span>
           </span>
-          <span className="block truncate font-medium">
-            {info.needs === 'person' ? (person?.name ?? 'Choose a person') : (category?.name ?? '—')}
-          </span>
-        </span>
-        {info.needs === 'person' && person && balance !== 0n && (
-          <span className={`text-sm ${balance > 0n ? 'text-positive' : 'text-negative'}`}>
-            {balance > 0n ? 'owes you ' : 'you owe '}
-            {formatMoney(balance > 0n ? balance : -balance, currency)}
-          </span>
-        )}
-      </button>
+        </button>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         <label className="relative flex min-h-11 items-center justify-center rounded-control border border-line bg-surface text-sm font-medium focus-within:border-primary">
@@ -340,10 +381,7 @@ export function AddEntry({
         <Picker
           title="Who?"
           avatars
-          choices={[...choosable]
-            // Whoever was dealt with last is the likeliest next.
-            .sort((a, b) => (b.lastActivity?.date ?? '').localeCompare(a.lastActivity?.date ?? ''))
-            .map((p) => ({ id: p.counterpartyId, name: p.name }))}
+          choices={recent.map((p) => ({ id: p.counterpartyId, name: p.name }))}
           onPick={(id) => {
             setPersonId(id)
             setPicking(false)

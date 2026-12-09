@@ -5,6 +5,7 @@
  * RETENTION_WARNING: this destroys what may be their only copy. Export-first is a
  * gate in the UI only; the database does not enforce it.
  */
+import { forgetDevice } from './device.ts'
 import type { LedgerClient } from './ledger/index.ts'
 
 const BUCKET = 'receipts'
@@ -47,6 +48,7 @@ export async function purgeAccount(client: LedgerClient): Promise<void> {
   if (error) {
     // An earlier run finished on the server but its answer never arrived.
     if (error.code !== 'user_not_found') throw error
+    forgetDevice()
     await client.auth.signOut({ scope: 'local' })
     return
   }
@@ -67,5 +69,6 @@ export async function purgeAccount(client: LedgerClient): Promise<void> {
   if (purged.error) throw purged.error
 
   // The server session is gone with the user; just forget it locally.
+  forgetDevice()
   await client.auth.signOut({ scope: 'local' })
 }

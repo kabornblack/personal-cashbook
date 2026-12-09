@@ -292,6 +292,8 @@ export type Database = {
           kind: Database["public"]["Enums"]["entry_kind"]
           note: string | null
           replaces: string | null
+          request_hash: string | null
+          request_id: string | null
           reversed_by: string | null
           reverses: string | null
           source_doc_ref: string | null
@@ -309,6 +311,8 @@ export type Database = {
           kind: Database["public"]["Enums"]["entry_kind"]
           note?: string | null
           replaces?: string | null
+          request_hash?: string | null
+          request_id?: string | null
           reversed_by?: string | null
           reverses?: string | null
           source_doc_ref?: string | null
@@ -326,6 +330,8 @@ export type Database = {
           kind?: Database["public"]["Enums"]["entry_kind"]
           note?: string | null
           replaces?: string | null
+          request_hash?: string | null
+          request_id?: string | null
           reversed_by?: string | null
           reverses?: string | null
           source_doc_ref?: string | null
@@ -572,64 +578,73 @@ export type Database = {
     }
     Functions: {
       edit_entry: {
-        Args: { p_entry_id: string; p_replacement: Json; p_today?: string }
+        Args: {
+          p_entry_id: string
+          p_replacement: Json
+          p_request_id?: string
+          p_today?: string
+        }
         Returns: Json
       }
       purge_my_account: { Args: never; Returns: undefined }
       record_borrow: {
         Args: {
+          p_account_id: string
           p_amount_minor: number
           p_book_id: string
-          p_cash_account_id: string
           p_counterparty_id: string
           p_currency: string
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
       }
       record_lend: {
         Args: {
+          p_account_id: string
           p_amount_minor: number
           p_book_id: string
-          p_cash_account_id: string
           p_counterparty_id: string
           p_currency: string
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
       }
       record_money_in: {
         Args: {
+          p_account_id: string
           p_amount_minor: number
           p_book_id: string
-          p_cash_account_id: string
           p_category_id: string
           p_counterparty_id?: string
           p_currency: string
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
       }
       record_money_out: {
         Args: {
+          p_account_id: string
           p_amount_minor: number
           p_book_id: string
-          p_cash_account_id: string
           p_category_id: string
           p_counterparty_id?: string
           p_currency: string
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
@@ -644,21 +659,23 @@ export type Database = {
           p_direction: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
       }
       record_repayment: {
         Args: {
+          p_account_id: string
           p_amount_minor: number
           p_book_id: string
-          p_cash_account_id: string
           p_counterparty_id: string
           p_currency: string
           p_description: string
           p_direction: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
@@ -672,6 +689,7 @@ export type Database = {
           p_description: string
           p_entry_date: string
           p_note?: string
+          p_request_id?: string
           p_source_doc_ref?: string
         }
         Returns: string
@@ -681,6 +699,7 @@ export type Database = {
           p_description?: string
           p_entry_date?: string
           p_entry_id: string
+          p_request_id?: string
           p_source_doc_ref?: string
           p_today?: string
         }

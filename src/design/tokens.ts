@@ -12,10 +12,11 @@ const light = {
   primary: '#4E6350', // primary buttons, active states
   deep: '#2F4234', // pressed, strong headings on tint
   positive: '#3F6B4A', // money owed TO the user
-  negative: '#A8572F', // money the user owes (clay, deliberately not red)
+  negative: '#A8572F', // money the user owes (clay, deliberately not red); never on tint
+  negativeOnTint: '#8A4624', // the same clay, dark enough to read on tint
   ink: '#22291F', // body text
   muted: '#55604F', // secondary text
-  faint: '#8C9183', // decoration only: too light for text, see textPairs
+  faint: '#677060', // metadata; on ground and surface only
 }
 
 export type ColorToken = keyof typeof light
@@ -32,7 +33,7 @@ export const fonts = {
 
 /**
  * Every text colour / background combination the app may use. tests/design.test.ts
- * holds each to 4.5:1. Left out because they fail it: `faint` on anything, and
+ * holds each to 4.5:1. Left out because they fail it: `faint` on `tint`, and
  * `negative` on `tint`.
  */
 export const textPairs: ReadonlyArray<readonly [ColorToken, ColorToken]> = [
@@ -42,6 +43,8 @@ export const textPairs: ReadonlyArray<readonly [ColorToken, ColorToken]> = [
   ['primary', 'ground'], ['primary', 'surface'], ['primary', 'tint'],
   ['positive', 'ground'], ['positive', 'surface'], ['positive', 'tint'],
   ['negative', 'ground'], ['negative', 'surface'],
+  ['negativeOnTint', 'tint'],
+  ['faint', 'ground'], ['faint', 'surface'],
   ['surface', 'primary'], ['surface', 'deep'],
 ]
 

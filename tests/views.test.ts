@@ -22,7 +22,7 @@ const args = (book: TestBook, amountMinor: bigint, date = '2026-06-10') => ({
   currency: 'EUR',
   date,
   description: 'x',
-  cashAccountId: book.cash,
+  accountId: book.defaultAccount,
 })
 
 const balances = async (book: TestBook) =>
@@ -82,8 +82,9 @@ describe('v_cashbook_year_summary', () => {
     await money(book, 2_000n, '2026-12-31').out()
     await money(book, 500n, '2025-12-31').out()
     await recordLend(user.client, { ...args(book, 9_999n), ...tom })
-    await recordBorrow(user.client, { ...args(book, 7_777n), ...tom })
     await recordRepayment(user.client, { ...args(book, 1_111n), ...tom, direction: 'in' })
+    // More than is still owed to the user, so that there is a debt to repay.
+    await recordBorrow(user.client, { ...args(book, 17_777n), ...tom })
     await recordRepayment(user.client, { ...args(book, 2_222n), ...tom, direction: 'out' })
 
     expect(await summary(book, 2026)).toEqual([

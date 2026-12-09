@@ -18,6 +18,22 @@ export class LedgerError extends Error {
   }
 }
 
+/**
+ * The database's answer to a request id that already recorded something else.
+ * Sending it again can never help.
+ */
+export const REQUEST_MISMATCH = 'CB001'
+
+/**
+ * True when the same request, sent again, may well succeed: the answer was lost
+ * on the way (no error code), the database was briefly unavailable or busy, or
+ * the sign-in token needed renewing. Anything else is a refusal.
+ */
+export function isTransient(error: unknown): boolean {
+  const code = error instanceof LedgerError ? error.code : undefined
+  return !code || /^(08|40|53|57|PGRST00|PGRST30)/.test(code)
+}
+
 interface CommonArgs {
   bookId: string
   /** Always positive; the function chosen decides the direction. */
@@ -27,11 +43,17 @@ interface CommonArgs {
   /** Calendar date, 'YYYY-MM-DD'. */
   date: string
   description: string
-  /** The money account used: the book's cash or bank account. */
-  cashAccountId: string
+  /** The money account used: usually the book's default account. */
+  accountId: string
   note?: string
   /** Name and number of the source document the entry rests on, e.g. 'Invoice 42'. */
   sourceDocRef?: string
+  /**
+   * Names one decision to record, e.g. one tap of Save. Send the same id with
+   * every attempt and only one entry is written; the later attempts resolve to
+   * it. A random UUID, unique within the book.
+   */
+  requestId?: string
 }
 
 export interface MoneyInArgs extends CommonArgs {
@@ -50,24 +72,26 @@ export interface RepaymentArgs extends LendArgs {
   direction: 'in' | 'out'
 }
 
-/** A debt that already existed. No money moves, so there is no cash account. */
-export interface OpeningBalanceArgs extends Omit<CommonArgs, 'cashAccountId'> {
+/** A debt that already existed. No money moves, so no money account is involved. */
+export interface OpeningBalanceArgs extends Omit<CommonArgs, 'accountId'> {
   counterpartyId: string
   direction: 'owed_to_you' | 'owed_by_you'
 }
 
 /** Forgiving some or all of what a person owes you. No money moves. */
-export interface WriteOffArgs extends Omit<CommonArgs, 'cashAccountId'> {
+export interface WriteOffArgs extends Omit<CommonArgs, 'accountId'> {
   counterpartyId: string
 }
 
+type Own = 'bookId' | 'requestId'
+
 /** What an edited entry should say instead. It stays in the original's book. */
 export type Replacement =
-  | ({ type: 'money_in' | 'money_out' } & Omit<MoneyInArgs, 'bookId'>)
-  | ({ type: 'lend' | 'borrow' } & Omit<LendArgs, 'bookId'>)
-  | ({ type: 'repayment' } & Omit<RepaymentArgs, 'bookId'>)
-  | ({ type: 'opening_balance' } & Omit<OpeningBalanceArgs, 'bookId'>)
-  | ({ type: 'write_off' } & Omit<WriteOffArgs, 'bookId'>)
+  | ({ type: 'money_in' | 'money_out' } & Omit<MoneyInArgs, Own>)
+  | ({ type: 'lend' | 'borrow' } & Omit<LendArgs, Own>)
+  | ({ type: 'repayment' } & Omit<RepaymentArgs, Own>)
+  | ({ type: 'opening_balance' } & Omit<OpeningBalanceArgs, Own>)
+  | ({ type: 'write_off' } & Omit<WriteOffArgs, Own>)
 
 // PostgREST reads a JSON string into a bigint parameter exactly, whereas a JSON
 // number would pass through a float. The generated types only know `number`.
@@ -82,7 +106,7 @@ function unwrap<T>(result: {
   return result.data
 }
 
-function facts(args: Omit<CommonArgs, 'cashAccountId'>) {
+function facts(args: Omit<CommonArgs, 'accountId'>) {
   return {
     p_book_id: args.bookId,
     p_amount_minor: int8(args.amountMinor),
@@ -91,10 +115,11 @@ function facts(args: Omit<CommonArgs, 'cashAccountId'>) {
     p_description: args.description,
     p_note: args.note,
     p_source_doc_ref: args.sourceDocRef,
+    p_request_id: args.requestId,
   }
 }
 
-const common = (args: CommonArgs) => ({ ...facts(args), p_cash_account_id: args.cashAccountId })
+const common = (args: CommonArgs) => ({ ...facts(args), p_account_id: args.accountId })
 
 /** The user's calendar date, which near midnight differs from the server's. */
 function localToday(): string {
@@ -193,7 +218,7 @@ export async function recordWriteOff(client: LedgerClient, args: WriteOffArgs): 
 export async function reverseEntry(
   client: LedgerClient,
   entryId: string,
-  options: { date?: string; description?: string; sourceDocRef?: string } = {},
+  options: { date?: string; description?: string; sourceDocRef?: string; requestId?: string } = {},
 ): Promise<string> {
   return unwrap(
     await client.rpc('reverse_entry', {
@@ -202,6 +227,7 @@ export async function reverseEntry(
       p_description: options.description,
       p_today: localToday(),
       p_source_doc_ref: options.sourceDocRef,
+      p_request_id: options.requestId,
     }),
   )
 }
@@ -214,13 +240,15 @@ export async function editEntry(
   client: LedgerClient,
   entryId: string,
   replacement: Replacement,
+  options: { requestId?: string } = {},
 ): Promise<{ reversalId: string; replacementId: string }> {
   // The fields only some entry types have, read without narrowing on each type.
-  const some = replacement as { cashAccountId?: string; categoryId?: string; direction?: string }
+  const some = replacement as { accountId?: string; categoryId?: string; direction?: string }
   const data = unwrap(
     await client.rpc('edit_entry', {
       p_entry_id: entryId,
       p_today: localToday(),
+      p_request_id: options.requestId,
       p_replacement: {
         type: replacement.type,
         // A string, so the amount never passes through a JSON number.
@@ -231,7 +259,7 @@ export async function editEntry(
         note: replacement.note ?? null,
         source_doc_ref: replacement.sourceDocRef ?? null,
         counterparty_id: replacement.counterpartyId ?? null,
-        cash_account_id: some.cashAccountId ?? null,
+        account_id: some.accountId ?? null,
         category_id: some.categoryId ?? null,
         direction: some.direction ?? null,
       },

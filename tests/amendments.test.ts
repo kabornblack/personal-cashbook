@@ -49,7 +49,7 @@ const args = (b: TestBook, amountMinor: bigint, date = '2026-04-10') => ({
   currency: 'EUR',
   date,
   description: 'x',
-  cashAccountId: b.cash,
+  accountId: b.defaultAccount,
 })
 
 const lines = async (u: User, id: string) =>
@@ -65,10 +65,10 @@ async function owed(counterpartyId: string): Promise<bigint> {
   return BigInt(rows[0]?.v ?? 0)
 }
 
-const cashBalance = async (b: TestBook) => {
+const defaultBalance = async (b: TestBook) => {
   const { rows } = await pool.query(
     'select coalesce(sum(amount_minor), 0)::text v from postings where account_id = any($1)',
-    [[b.cash, b.bank]],
+    [[b.defaultAccount, b.bank]],
   )
   return BigInt(rows[0].v)
 }
@@ -138,12 +138,12 @@ describe('A. write path lockdown', () => {
   // Postings that do not mean what the entry says, written by the owner and then
   // put to the same check every RPC runs.
   it.each([
-    ['lend', 'incomeAccount', 'cash'],
-    ['lend', 'cash', 'tomAccount'],
-    ['borrow', 'tomAccount', 'cash'],
-    ['money_in', 'cash', 'tomAccount'],
-    ['money_out', 'writeOff', 'cash'],
-    ['transfer', 'cash', 'cash'],
+    ['lend', 'incomeAccount', 'defaultAccount'],
+    ['lend', 'defaultAccount', 'tomAccount'],
+    ['borrow', 'tomAccount', 'defaultAccount'],
+    ['money_in', 'defaultAccount', 'tomAccount'],
+    ['money_out', 'writeOff', 'defaultAccount'],
+    ['transfer', 'defaultAccount', 'defaultAccount'],
     ['adjustment', 'expenseAccount', 'tomAccount'],
   ] as const)('rejects a %s entry shaped %s / %s', async (kind, debit, credit) => {
     const id = { ...book, tomAccount: book.tom.accountId }
@@ -200,7 +200,7 @@ describe('B. new user bootstrap', () => {
     expect(books.map((b) => b.kind)).toEqual(['personal', 'fie'])
     for (const b of books) {
       expect(b.accounts.map((a) => a.system_key).filter(Boolean).sort()).toEqual([
-        'bank', 'cash', 'opening_balance', 'owner_equity', 'write_off',
+        'bank', 'default', 'opening_balance', 'owner_equity', 'write_off',
       ])
       expect(new Set(b.categories.map((c) => c.direction))).toEqual(new Set(['income', 'expense']))
     }
@@ -208,12 +208,12 @@ describe('B. new user bootstrap', () => {
 
   it('can record money straight away', async () => {
     const own = must(await fresh.client.from('books').select('id').eq('kind', 'fie').single())
-    const cash = must(
+    const main = must(
       await fresh.client
         .from('accounts')
         .select('id')
         .eq('book_id', own.id)
-        .eq('system_key', 'cash')
+        .eq('system_key', 'default')
         .single(),
     )
     const category = must(
@@ -226,7 +226,7 @@ describe('B. new user bootstrap', () => {
     )
     const id = await recordMoneyIn(fresh.client, {
       bookId: own.id,
-      cashAccountId: cash.id,
+      accountId: main.id,
       categoryId: category.id,
       amountMinor: 100n,
       currency: 'EUR',
@@ -248,7 +248,7 @@ describe('B. new user bootstrap', () => {
       await fresh.client.from('accounts').select('system_key').eq('book_id', added),
     )
     expect(accounts.map((a) => a.system_key).filter(Boolean).sort()).toEqual([
-      'bank', 'cash', 'opening_balance', 'owner_equity', 'write_off',
+      'bank', 'default', 'opening_balance', 'owner_equity', 'write_off',
     ])
     const categories = must(
       await fresh.client.from('categories').select('name').eq('book_id', added),
@@ -296,7 +296,7 @@ describe('B. new user bootstrap', () => {
 
 // ---------------------------------------------------------------------------
 describe('C. opening balances', () => {
-  it('"Tom already owes me 200": CP +200 / opening_balance -200, cash untouched', async () => {
+  it('"Tom already owes me 200": CP +200 / opening_balance -200, default account untouched', async () => {
     const b = await createBook(user)
     const id = await recordOpeningBalance(user.client, {
       ...args(b, 20_000n),
@@ -313,7 +313,7 @@ describe('C. opening balances', () => {
       counterparty_id: b.tom.id,
     })
     expect(await owed(b.tom.id)).toBe(20_000n)
-    expect(await cashBalance(b)).toBe(0n)
+    expect(await defaultBalance(b)).toBe(0n)
     expect(await fetchYearSummaries(user.client, b.id, 2026)).toEqual([])
   })
 
@@ -325,17 +325,17 @@ describe('C. opening balances', () => {
       direction: 'owed_by_you',
     })
     expect(await owed(b.tom.id)).toBe(-5_000n)
-    expect(await cashBalance(b)).toBe(0n)
+    expect(await defaultBalance(b)).toBe(0n)
   })
 })
 
 // ---------------------------------------------------------------------------
 describe('D. write-off', () => {
-  it('posts CP -X against the write_off equity account, outside cash and the year figures', async () => {
+  it('posts CP -X against the write_off equity account, outside the default account and the year figures', async () => {
     const b = await createBook(user)
     const tom = { counterpartyId: b.tom.id }
     await recordLend(user.client, { ...args(b, 5_000n), ...tom })
-    const cashBefore = await cashBalance(b)
+    const before = await defaultBalance(b)
 
     const id = await recordWriteOff(user.client, { ...args(b, 3_000n), ...tom })
     expect(await lines(user, id)).toEqual([
@@ -344,7 +344,7 @@ describe('D. write-off', () => {
     ])
     expect((await entryById(user.client, id)).kind).toBe('adjustment')
     expect(await owed(b.tom.id)).toBe(2_000n)
-    expect(await cashBalance(b)).toBe(cashBefore)
+    expect(await defaultBalance(b)).toBe(before)
     expect(await fetchYearSummaries(user.client, b.id, 2026)).toEqual([])
     const account = must(
       await user.client.from('accounts').select('kind, system_key').eq('id', b.writeOff).single(),
@@ -397,7 +397,7 @@ describe('E. edit', () => {
     })
     expect(await lines(user, replacementId)).toEqual([
       [b.tom.accountId, 4_500n],
-      [b.cash, -4_500n],
+      [b.defaultAccount, -4_500n],
     ])
     expect(await owed(b.tom.id)).toBe(4_500n)
     const stamps = await pool.query(
@@ -814,8 +814,8 @@ describe('source document reference', () => {
       await recordMoneyIn(user.client, { ...common, categoryId: b.incomeCategory }),
       await recordMoneyOut(user.client, { ...common, categoryId: b.expenseCategory }),
       await recordLend(user.client, tom),
-      await recordBorrow(user.client, tom),
       await recordRepayment(user.client, { ...tom, direction: 'in' }),
+      await recordBorrow(user.client, tom),
       // Twice the amount, so that something is left to write off.
       await recordOpeningBalance(user.client, {
         ...tom,
@@ -955,7 +955,7 @@ describe('entry numbers', () => {
          values ($1,'2026-04-10','x','transfer',$2,999) returning id, entry_number::int n`,
         [b.id, user.id],
       )
-      await insertPosting(q, b, rows[0].id, b.cash, 1)
+      await insertPosting(q, b, rows[0].id, b.defaultAccount, 1)
       await insertPosting(q, b, rows[0].id, b.bank, -1)
       return rows[0].n
     })

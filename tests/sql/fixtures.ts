@@ -24,7 +24,7 @@ export async function makeUser() {
       (await q(sql, params)).rows[0].id as string
 
     // The book arrives with its built-in accounts and starter categories.
-    const cash = await first(`select id from accounts where book_id=$1 and system_key='cash'`, [
+    const defaultAccount = await first(`select id from accounts where book_id=$1 and system_key='default'`, [
       book,
     ])
     const category = async (name: string) =>
@@ -37,7 +37,7 @@ export async function makeUser() {
       [book],
     )
     const tomAccount = await first('select id from accounts where counterparty_id=$1', [tom])
-    return { id, book, cash, income, expense, incomeCategory, expenseCategory, tom, tomAccount }
+    return { id, book, defaultAccount, income, expense, incomeCategory, expenseCategory, tom, tomAccount }
   }, id)
 }
 

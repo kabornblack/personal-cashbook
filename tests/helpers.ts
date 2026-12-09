@@ -96,7 +96,7 @@ export async function createBook(user: User, fiscalYearStartMonth = 1) {
 
   return {
     id: bookId,
-    cash: system('cash'),
+    defaultAccount: system('default'),
     bank: system('bank'),
     writeOff: system('write_off'),
     incomeAccount: category('Sales').account_id,

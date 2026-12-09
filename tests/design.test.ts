@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { textPairs, themes, tokensCss } from '../src/design/tokens.ts'
+import { type ColorToken, textPairs, themes, tokensCss } from '../src/design/tokens.ts'
 
 const TOKENS = 'src/design/tokens.ts'
 
@@ -56,18 +56,34 @@ describe('colours', () => {
     return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
   }
 
-  it.each(textPairs)('%s on %s reads at 4.5:1 or better', (text, background) => {
+  const contrast = (text: ColorToken, background: ColorToken) => {
     const [high, low] = [text, background]
       .map((name) => luminance(themes.light[name]))
       .sort((a, b) => b - a)
-    expect((high! + 0.05) / (low! + 0.05)).toBeGreaterThanOrEqual(4.5)
+    return (high! + 0.05) / (low! + 0.05)
+  }
+
+  it.each(textPairs)('%s on %s reads at 4.5:1 or better', (text, background) => {
+    expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('never sets text in the faint tone', () => {
+  it('keeps plain clay and faint off the tint', () => {
+    expect(textPairs).not.toContainEqual(['negative', 'tint'])
+    expect(textPairs).not.toContainEqual(['faint', 'tint'])
+    // Not together on one element. Nesting is for review to catch.
+    const clash = /bg-tint[^"'`]*text-(negative|faint)\b|text-(negative|faint)\b[^"'`]*bg-tint/
     const users = source
       .filter((path) => path.startsWith('src/'))
-      .filter((path) => /text-faint|color:\s*var\(--faint\)/.test(readFileSync(path, 'utf8')))
+      .filter((path) => clash.test(readFileSync(path, 'utf8')))
     expect(users).toEqual([])
+  })
+
+  it('have their measured ratios recorded beside them in CLAUDE.md', () => {
+    const lines = readFileSync('CLAUDE.md', 'utf8').split('\n')
+    for (const [text, background] of textPairs) {
+      const line = lines.find((l) => new RegExp(`^\\s+${text}\\s+#`).test(l))
+      expect(line, text).toContain(`${background} ${contrast(text, background).toFixed(2)}`)
+    }
   })
 
   it('reach CSS as custom properties that index.css maps to Tailwind names', () => {

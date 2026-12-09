@@ -16,10 +16,10 @@ beforeAll(async () => {
   ;[a, b] = [await makeUser(), await makeUser()]
   for (const user of [a, b]) {
     const entry = await rpc(user, `record_lend($1,777,'EUR','2026-01-01','x',$2,$3)`, [
-      user.book, user.tom, user.cash,
+      user.book, user.tom, user.defaultAccount,
     ])
     await rpc(user, `record_money_in($1,5,'EUR','2026-01-01','x',$2,$3)`, [
-      user.book, user.incomeCategory, user.cash,
+      user.book, user.incomeCategory, user.defaultAccount,
     ])
     const attachment = await transaction(async (q) => {
       const path = `${user.id}/${entry}`
@@ -57,7 +57,7 @@ describe('reading', () => {
     const { rows } = await asA(`select * from ${relation}`)
     expect(rows.length).toBeGreaterThan(0)
     const text = JSON.stringify(rows)
-    for (const secret of [b.id, b.book, b.tom, b.cash, entryB, attachmentB, itemB]) {
+    for (const secret of [b.id, b.book, b.tom, b.defaultAccount, entryB, attachmentB, itemB]) {
       expect(text).not.toContain(secret)
     }
   })
@@ -74,7 +74,7 @@ describe('reading', () => {
 describe('writing', () => {
   it("A cannot lend in B's book", async () => {
     await expect(
-      asA(`select record_lend($1,1,'EUR','2026-01-01','x',$2,$3)`, [b.book, b.tom, b.cash]),
+      asA(`select record_lend($1,1,'EUR','2026-01-01','x',$2,$3)`, [b.book, b.tom, b.defaultAccount]),
     ).rejects.toThrow(/not found/)
   })
   it("A cannot reverse B's entry", async () => {
