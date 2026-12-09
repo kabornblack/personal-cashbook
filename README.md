@@ -96,6 +96,7 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0015_least_privilege         what anon and authenticated may attempt at all
   0016_align_service_role      same privileges hosted as local
   0017_request_ids_and_default_account
+  0018_people_may_share_names
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries
@@ -145,8 +146,31 @@ tests/                 API tests; tests/sql/ runs against Postgres directly.
 ## Deploying (hosted Supabase and Vercel)
 
 The hosted project is **personal cashbook** (ref `nqxpijlaxrqpkxkklmht`,
-`eu-west-1`). Migrations up to 0016 are applied; **0017 is not**, and the app
-needs it, so push it before deploying. **The web app is not deployed yet.**
+`eu-west-1`). Migrations up to 0016 are applied; **0017 and 0018 are not**, and
+the app needs both, so push them before deploying. **The web app is not deployed
+yet.**
+
+### The order, in one pass
+
+State when this was written: the CLI is logged in and the project is linked;
+`supabase db push --dry-run` lists exactly 0017 and 0018 as pending; and
+`schema-check` against the hosted project reports only what those two migrations
+change (request-id columns and constraint, the new function versions, the dropped
+name index), with no difference in privileges, RLS or policies. Nothing has been
+pushed.
+
+| # | Step | Who | Needs |
+|---|---|---|---|
+| 1 | `npm run hosted:push`: asks to confirm, applies 0017 then 0018, then runs the schema check, which must print nothing and exit 0 | Claude, once told to | local stack running (`supabase start`); the CLI login, already in place |
+| 2 | Fill `HOSTED_ANON_KEY` and `HOSTED_SERVICE_ROLE_KEY` in `.env.hosted` (dashboard, **Project Settings**, **API Keys**) | you | nothing from me; do not paste them anywhere else |
+| 3 | `node --env-file=.env.hosted scripts/hosted-check.ts`: sign-in, refusals, receipts, deletion, end to end | Claude | step 2 |
+| 4 | Resend API key into the dashboard's SMTP settings; the two email templates; OTP length 6 and expiry 600; Confirm email on (sections 2 and 3 below) | you, in the dashboard | a Resend account |
+| 5 | `vercel login`, then `vercel link` (new project `cashbook`), set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from `.env.hosted` without printing them, `vercel --prod` | you log in; Claude does the rest | your Vercel account and which team; step 2 |
+| 6 | Site URL in the dashboard = the Vercel production URL | you | step 5 |
+| 7 | On a phone: sign in with the emailed code, install, add an entry with no signal | you | steps 1 to 6 |
+
+Step 1 may run before any key is supplied. A failure in step 1 or 3 stops the
+pass; nothing after it is attempted.
 
 ### 1. Link and schema
 

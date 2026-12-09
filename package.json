@@ -17,6 +17,7 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "env:local": "node scripts/write-env.ts",
+    "hosted:push": "supabase db push && node --env-file=.env.local scripts/schema-check.ts --linked",
     "gen:types": "supabase gen types typescript --local > src/lib/database.types.ts",
     "seed": "node --env-file=.env.local scripts/seed.ts"
   },
