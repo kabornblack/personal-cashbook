@@ -521,9 +521,7 @@ AL. REPAYMENT DIRECTION is checked by the database: 'in' only while they owe the
    balance when it is recorded, not on the entry's date. Overpaying is allowed.
    The app sends unconfirmed entries one at a time, in the order they were saved.
 
-AM. HOW CHANGES LAND. Work on a branch, open a pull request, wait for CI to be
-   green, then merge. Never push to main directly. THE USER MERGES, not the agent,
-   until branch protection is on, so each slice has one place to read the diff.
+AM. HOW CHANGES LAND (replaced by AR below). Superseded: see AR.
 
 ## Slice 9 decisions
 
@@ -560,6 +558,15 @@ AP. STARTUP BUDGET. scripts/check-budget.ts runs at the end of `npm run build`
    (so in CI) and fails it when the first load (page, stylesheet, scripts; gzip)
    exceeds BUDGET_BYTES, or when supabase-js, TanStack Query or any module behind
    the first paint is in it. Raise the number only on purpose.
+
+## Slice 10 decisions
+
+AR. SINGLE BRANCH. Commit directly to main; CI runs there. No feature branches, no
+   pull requests, no merge ceremony. Do not reintroduce them. (Replaces AM.)
+
+AS. FOR ONBOARDING LATER, NOT NOW. A brand-new user with nothing cached meets a Save
+   button reading "Loading..." and a disabled Who row. That is the real first-launch
+   experience and needs better copy when onboarding is built. Do not build it yet.
 
 ## Before any deploy
 Hosted has migrations through 0018 (applied 2026-12-09; scripts/schema-check.ts
