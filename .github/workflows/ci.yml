@@ -32,4 +32,7 @@ jobs:
       # tests use; inbucket is the mail catcher the sign-in code test reads.
       - run: supabase start -x studio,postgres-meta,realtime,imgproxy,edge-runtime,logflare,vector,supavisor
       - run: npm run env:local
-      - run: npm test
+      - run: npm test -- --reporter=default --reporter=github-actions --reporter=json --outputFile.json=test-report.json
+      # Also after a failure, to show what did pass.
+      - if: ${{ !cancelled() && hashFiles('test-report.json') != '' }}
+        run: node scripts/test-summary.ts test-report.json

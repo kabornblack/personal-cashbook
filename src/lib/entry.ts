@@ -53,6 +53,8 @@ export function bookFor(books: Book[], shape: AnyShape): Book | undefined {
 
 /** An entry ready to record. */
 export interface Draft {
+  /** Minted when Save is tapped, and sent with every attempt of that tap. */
+  requestId: string
   shape: AnyShape
   book: Book
   amountMinor: bigint
@@ -61,7 +63,7 @@ export interface Draft {
   date: string
   note: string
   /** Absent for earlier debts, where no money moves. */
-  cashAccountId?: string
+  accountId?: string
   category?: { id: string; name: string }
   person?: { id: string; name: string }
   /** Set for 'repaid': 'in' means they pay you back. */
@@ -121,6 +123,7 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
     date: draft.date,
     description: describeDraft(draft),
     note: draft.note.trim() || undefined,
+    requestId: draft.requestId,
   }
   if (draft.shape === 'owed_to_you' || draft.shape === 'owed_by_you') {
     return recordOpeningBalance(client, {
@@ -129,7 +132,7 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
       direction: draft.shape,
     })
   }
-  const paid = { ...facts, cashAccountId: draft.cashAccountId! }
+  const paid = { ...facts, accountId: draft.accountId! }
   switch (draft.shape) {
     case 'in':
       return recordMoneyIn(client, { ...paid, categoryId: draft.category!.id })
@@ -178,6 +181,7 @@ export function applyToPeople(people: Person[], draft: Draft, sign: 1n | -1n = 1
                   ? (`repayment_${draft.repayment!}` as const)
                   : ACTIVITY_KIND[draft.shape as keyof typeof ACTIVITY_KIND],
               date: draft.date,
+              recordedAt: new Date().toISOString(),
               description: describeDraft(draft),
               amountMinor: draft.amountMinor,
               currency: draft.currency,

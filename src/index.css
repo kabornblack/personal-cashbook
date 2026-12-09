@@ -13,6 +13,7 @@
   --color-deep: var(--deep);
   --color-positive: var(--positive);
   --color-negative: var(--negative);
+  --color-negativeOnTint: var(--negativeOnTint);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-faint: var(--faint);

@@ -86,6 +86,8 @@ export interface Person {
 export interface Activity {
   kind: Database['public']['Enums']['entry_kind']
   date: string
+  /** When it was entered, which orders two entries of the same day. */
+  recordedAt: string
   description: string
   amountMinor: bigint
   currency: string
@@ -96,6 +98,7 @@ function activityOf(
     | {
         kind: Activity['kind']
         entry_date: string
+        created_at: string
         description: string
         postings: Array<{ amount_minor: string; currency: string }>
       }
@@ -107,11 +110,19 @@ function activityOf(
   return {
     kind: entry.kind,
     date: entry.entry_date,
+    recordedAt: entry.created_at,
     description: entry.description,
     amountMinor: BigInt(debit.amount_minor),
     currency: debit.currency,
   }
 }
+
+/** Most recently transacted first; those with nothing recorded last, by name. */
+export const recentFirst = (a: Person, b: Person) =>
+  (b.lastActivity?.date ?? '').localeCompare(a.lastActivity?.date ?? '') ||
+  Date.parse(b.lastActivity?.recordedAt ?? '1970-01-01') -
+    Date.parse(a.lastActivity?.recordedAt ?? '1970-01-01') ||
+  a.name.localeCompare(b.name)
 
 /**
  * Everyone, with their balances left-joined on. The view deliberately has no row
@@ -124,7 +135,7 @@ export async function fetchPeople(client: LedgerClient): Promise<Person[]> {
       .from('counterparties')
       .select(
         `id, book_id, name, archived_at,
-         entries(kind, entry_date, description, postings(amount_minor::text, currency))`,
+         entries(kind, entry_date, created_at, description, postings(amount_minor::text, currency))`,
       )
       // Cancelled entries and the entries that cancel them are not "activity".
       .is('entries.reverses', null)
@@ -189,27 +200,27 @@ export interface Category {
 
 export interface Setup {
   books: Book[]
-  /** Each book's built-in cash account, by book id. */
-  cashAccounts: Record<string, string>
+  /** Each book's default account, by book id. Money moves through it.. */
+  defaultAccounts: Record<string, string>
   categories: Category[]
 }
 
 /** What recording an entry needs to know, none of which changes between entries. */
 export async function fetchSetup(client: LedgerClient): Promise<Setup> {
-  const [books, cash, categories] = await Promise.all([
+  const [books, accounts, categories] = await Promise.all([
     fetchBooks(client),
-    client.from('accounts').select('id, book_id').eq('system_key', 'cash'),
+    client.from('accounts').select('id, book_id').eq('system_key', 'default'),
     client
       .from('categories')
       .select('id, book_id, name, direction')
       .is('archived_at', null)
       .order('name'),
   ])
-  if (cash.error) throw cash.error
+  if (accounts.error) throw accounts.error
   if (categories.error) throw categories.error
   return {
     books,
-    cashAccounts: Object.fromEntries(cash.data.map((a) => [a.book_id, a.id])),
+    defaultAccounts: Object.fromEntries(accounts.data.map((a) => [a.book_id, a.id])),
     // The first one is the default, which should not be a catch-all "Other".
     categories: categories.data
       .map((c) => ({ id: c.id, bookId: c.book_id, name: c.name, direction: c.direction }))

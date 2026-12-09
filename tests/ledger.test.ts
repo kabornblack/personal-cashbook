@@ -31,7 +31,7 @@ const base = () => ({
   currency: 'EUR',
   date: '2026-03-15',
   description: 'test',
-  cashAccountId: book.cash,
+  accountId: book.defaultAccount,
 })
 
 /** The two postings: +amount on `debit`, -amount on `credit`. */
@@ -41,13 +41,13 @@ const pair = (debit: string, credit: string, amount: bigint) => [
 ]
 
 describe('posting recipes', () => {
-  it('recordMoneyIn: cash +, income account -', async () => {
+  it('recordMoneyIn: default account +, income account -', async () => {
     const id = await recordMoneyIn(user.client, {
       ...base(),
       amountMinor: 10_000n,
       categoryId: book.incomeCategory,
     })
-    expect(await postingsOf(user.client, id)).toEqual(pair(book.cash, book.incomeAccount, 10_000n))
+    expect(await postingsOf(user.client, id)).toEqual(pair(book.defaultAccount, book.incomeAccount, 10_000n))
     expect(await entryById(user.client, id)).toMatchObject({
       kind: 'money_in',
       book_id: book.id,
@@ -60,7 +60,7 @@ describe('posting recipes', () => {
     })
   })
 
-  it('recordMoneyOut: expense account +, cash -', async () => {
+  it('recordMoneyOut: expense account +, default account -', async () => {
     const id = await recordMoneyOut(user.client, {
       ...base(),
       amountMinor: 2_000n,
@@ -68,7 +68,7 @@ describe('posting recipes', () => {
       counterpartyId: book.tom.id,
       note: 'receipt in glovebox',
     })
-    expect(await postingsOf(user.client, id)).toEqual(pair(book.expenseAccount, book.cash, 2_000n))
+    expect(await postingsOf(user.client, id)).toEqual(pair(book.expenseAccount, book.defaultAccount, 2_000n))
     expect(await entryById(user.client, id)).toMatchObject({
       kind: 'money_out',
       counterparty_id: book.tom.id,
@@ -76,50 +76,87 @@ describe('posting recipes', () => {
     })
   })
 
-  it('recordLend: counterparty +, cash -', async () => {
+  it('recordLend: counterparty +, default account -', async () => {
     const id = await recordLend(user.client, {
       ...base(),
       amountMinor: 5_000n,
       counterpartyId: book.tom.id,
     })
-    expect(await postingsOf(user.client, id)).toEqual(pair(book.tom.accountId, book.cash, 5_000n))
+    expect(await postingsOf(user.client, id)).toEqual(pair(book.tom.accountId, book.defaultAccount, 5_000n))
     expect(await entryById(user.client, id)).toMatchObject({
       kind: 'lend',
       counterparty_id: book.tom.id,
     })
   })
 
-  it('recordBorrow: cash +, counterparty -', async () => {
+  it('recordBorrow: default account +, counterparty -', async () => {
     const id = await recordBorrow(user.client, {
       ...base(),
       amountMinor: 5_000n,
       counterpartyId: book.tom.id,
     })
-    expect(await postingsOf(user.client, id)).toEqual(pair(book.cash, book.tom.accountId, 5_000n))
+    expect(await postingsOf(user.client, id)).toEqual(pair(book.defaultAccount, book.tom.accountId, 5_000n))
     expect((await entryById(user.client, id)).kind).toBe('borrow')
   })
 
-  it('recordRepayment in: cash +, counterparty -', async () => {
+  it('recordRepayment in: default account +, counterparty -', async () => {
+    const debtor = await book.counterparty('Debtor')
+    await recordLend(user.client, { ...base(), amountMinor: 3_000n, counterpartyId: debtor.id })
     const id = await recordRepayment(user.client, {
       ...base(),
       direction: 'in',
       amountMinor: 3_000n,
-      counterpartyId: book.tom.id,
+      counterpartyId: debtor.id,
     })
-    expect(await postingsOf(user.client, id)).toEqual(pair(book.cash, book.tom.accountId, 3_000n))
+    expect(await postingsOf(user.client, id)).toEqual(pair(book.defaultAccount, debtor.accountId, 3_000n))
     expect((await entryById(user.client, id)).kind).toBe('repayment_in')
   })
 
-  it('recordRepayment out: counterparty +, cash -', async () => {
+  it('recordRepayment out: counterparty +, default account -', async () => {
+    const lender = await book.counterparty('Lender')
+    await recordBorrow(user.client, { ...base(), amountMinor: 3_000n, counterpartyId: lender.id })
     const id = await recordRepayment(user.client, {
       ...base(),
       direction: 'out',
       amountMinor: 3_000n,
-      counterpartyId: book.tom.id,
-      cashAccountId: book.bank,
+      counterpartyId: lender.id,
+      accountId: book.bank,
     })
-    expect(await postingsOf(user.client, id)).toEqual(pair(book.tom.accountId, book.bank, 3_000n))
+    expect(await postingsOf(user.client, id)).toEqual(pair(lender.accountId, book.bank, 3_000n))
     expect((await entryById(user.client, id)).kind).toBe('repayment_out')
+  })
+
+  // The phone picks the direction from figures that may be out of date.
+  it('recordRepayment is refused when it points the wrong way, or nothing is owed', async () => {
+    const other = await book.counterparty('Other way')
+    const repay = (direction: 'in' | 'out', amountMinor = 100n) =>
+      recordRepayment(user.client, {
+        ...base(),
+        direction,
+        amountMinor,
+        counterpartyId: other.id,
+      })
+    await expect(repay('in')).rejects.toThrow(/cannot be their repayment. Record the loan first/)
+    await expect(repay('out')).rejects.toThrow(/Record the borrowing first, or use Earlier debts/)
+
+    await recordLend(user.client, { ...base(), amountMinor: 500n, counterpartyId: other.id })
+    await expect(repay('out')).rejects.toThrow(/cannot be your repayment/)
+    // Another currency's debt does not count.
+    await expect(
+      recordRepayment(user.client, {
+        ...base(),
+        currency: 'USD',
+        direction: 'in',
+        amountMinor: 100n,
+        counterpartyId: other.id,
+      }),
+    ).rejects.toThrow(/nothing in USD/)
+
+    // Overpaying is allowed, and turns the debt round.
+    await repay('in', 800n)
+    await expect(repay('in')).rejects.toThrow(/cannot be their repayment/)
+    await repay('out', 300n)
+    await expect(repay('out')).rejects.toThrow(/cannot be your repayment/)
   })
 
   it('reverseEntry: exact negation, linked both ways, same date and kind', async () => {
@@ -132,7 +169,7 @@ describe('posting recipes', () => {
     const reversal = await reverseEntry(user.client, original)
 
     expect(await postingsOf(user.client, reversal)).toEqual(
-      pair(book.cash, book.tom.accountId, 7_500n),
+      pair(book.defaultAccount, book.tom.accountId, 7_500n),
     )
     expect(await entryById(user.client, reversal)).toMatchObject({
       kind: 'lend',
@@ -145,7 +182,7 @@ describe('posting recipes', () => {
     expect((await entryById(user.client, original)).reversed_by).toBe(reversal)
     // The original's postings are untouched.
     expect(await postingsOf(user.client, original)).toEqual(
-      pair(book.tom.accountId, book.cash, 7_500n),
+      pair(book.tom.accountId, book.defaultAccount, 7_500n),
     )
   })
 
@@ -214,13 +251,13 @@ describe('invalid input writes nothing', () => {
       /not an income category/,
     ],
     [
-      "a person's account used as cash",
+      "a person's account used as the money account",
       () =>
         recordLend(user.client, {
           ...base(),
           amountMinor: 5n,
           counterpartyId: book.tom.id,
-          cashAccountId: book.tom.accountId,
+          accountId: book.tom.accountId,
         }),
       /not a money account/,
     ],

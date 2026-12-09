@@ -12,10 +12,14 @@ import { createUser, must, pool, postingsOf, type User } from './helpers.ts'
 
 type Gate = (url: string) => Promise<Response | null>
 
+/** Lets a test see what a request carried. */
+let keep: (init: RequestInit | undefined) => void = () => {}
+
 /** A new account whose requests the test can hold back or break. */
 async function newUser() {
   const control: { gate: Gate } = { gate: async () => null }
   const user = await createUser(async (input, init) => {
+    keep(init)
     return (await control.gate(String(input))) ?? fetch(input, init)
   })
   return { user, control }
@@ -25,7 +29,7 @@ function open(user: User) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={queries}>
-      <Shell client={user.client} />
+      <Shell client={user.client} userId={user.id} />
     </QueryClientProvider>,
   )
   return userEvent.setup()
@@ -130,7 +134,7 @@ describe('every shape, through the screen', () => {
       kind: 'lend',
       book: 'personal',
       description: 'Lent to Tom',
-      postings: [['Tom', 50_000n], ['cash', -50_000n]],
+      postings: [['Tom', 50_000n], ['default', -50_000n]],
     })
 
     // Repaid goes whichever way the debt does: here, towards you.
@@ -144,7 +148,7 @@ describe('every shape, through the screen', () => {
     ).toMatchObject({
       kind: 'repayment_in',
       book: 'personal',
-      postings: [['cash', 20_000n], ['Tom', -20_000n]],
+      postings: [['default', 20_000n], ['Tom', -20_000n]],
     })
 
     expect(
@@ -159,7 +163,7 @@ describe('every shape, through the screen', () => {
       kind: 'borrow',
       book: 'personal',
       note: 'for the van',
-      postings: [['cash', 1_250n], ['Ann', -1_250n]],
+      postings: [['default', 1_250n], ['Ann', -1_250n]],
     })
 
     // The same chip, the other direction, because now you are the debtor.
@@ -172,7 +176,7 @@ describe('every shape, through the screen', () => {
       }),
     ).toMatchObject({
       kind: 'repayment_out',
-      postings: [['Ann', 1_000n], ['cash', -1_000n]],
+      postings: [['Ann', 1_000n], ['default', -1_000n]],
     })
 
     expect(
@@ -185,7 +189,7 @@ describe('every shape, through the screen', () => {
       kind: 'money_in',
       book: 'fie',
       description: 'Sales',
-      postings: [['cash', 8_000n], ['Sales', -8_000n]],
+      postings: [['default', 8_000n], ['Sales', -8_000n]],
     })
 
     expect(
@@ -198,7 +202,7 @@ describe('every shape, through the screen', () => {
     ).toMatchObject({
       kind: 'money_out',
       book: 'fie',
-      postings: [['Materials', 2_005n], ['cash', -2_005n]],
+      postings: [['Materials', 2_005n], ['default', -2_005n]],
     })
 
     // Home shows what the six entries add up to.
@@ -226,6 +230,7 @@ describe('every shape, through the screen', () => {
     await shape(person, 'Repaid')
     await who(person, 'Tom')
     expect(saveButton().textContent).toBe('Nothing is owed between you and Tom')
+    expect(screen.getByText('Record the loan first, or use Earlier debts')).toBeTruthy()
     expect(saveButton().disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
     expect(await ledger(user)).toEqual([])
@@ -258,6 +263,10 @@ describe('earlier debts', () => {
     await waitFor(() => expect(figure('owed-to-you')).toBe(eur(20_000n)))
     expect(figure('you-owe')).toBe(eur(4_500n))
     expect(screen.queryByRole('link', { name: 'Record an earlier debt' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Add earlier debt' })).toBeTruthy()
+    expect(screen.getByTestId('open-people').textContent).toBe(
+      '2 people have an open balance, either way',
+    )
   })
 })
 
@@ -325,26 +334,26 @@ describe('saving', () => {
     await written(user, 2)
   })
 
-  it('rolls back without a connection, and does not claim nothing was written', async () => {
+  it('records once when the answer is lost after the database wrote', async () => {
     const { user, control } = await newUser()
     const person = open(user)
-    // Home has loaded once before the connection goes.
-    await screen.findByTestId('business')
-    await go(person, 'Add entry')
-    await shape(person, 'Out')
-    await keys(person, '7')
-    await waitFor(() => expect(saveButton().textContent).toBe(`Save — ${eur(700n)} out, Fuel`))
-    // Everything fails from here on, so no refetch can repair the figures.
-    control.gate = async () => {
+    let lose = true
+    control.gate = async (url) => {
+      if (!url.includes('/rpc/record_') || !lose) return null
+      lose = false
+      // The request reaches the database; only its answer goes missing.
+      await fetch(url, sent!)
       throw new TypeError('network down')
     }
-    await person.click(saveButton())
+    let sent: RequestInit | undefined
+    keep = (init) => (sent = init)
+    await lend(person, '50')
 
-    const alert = await screen.findByText(/Could not save Fuel/)
-    expect(alert.textContent).toContain('check the figures before trying again')
-    await waitFor(() =>
-      expect(screen.getByTestId('business').textContent).toContain(`Out ${eur(0n)}`),
-    )
+    await screen.findByText(/Not sent yet: Lent to Tom/)
+    await waitFor(() => expect(screen.queryByText(/Not sent yet/)).toBeNull(), { timeout: 8000 })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(await ledger(user)).toHaveLength(1)
+    await waitFor(() => expect(figure('owed-to-you')).toBe(eur(5_000n)))
   })
 
   it('records one entry for a double tap', async () => {

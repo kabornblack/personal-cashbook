@@ -71,7 +71,7 @@ async function starterBook(kind: 'personal' | 'fie') {
   )
   return {
     id: book.id,
-    cash: accounts.find((a) => a.system_key === 'cash')!.id,
+    defaultAccount: accounts.find((a) => a.system_key === 'default')!.id,
     bank: accounts.find((a) => a.system_key === 'bank')!.id,
     category: (name: string) => categories.find((c) => c.name === name)!.id,
   }
@@ -101,8 +101,8 @@ const [tom, mari, jaan] = (
 
 const eur = (amount: string) => parseAmount(amount, 'EUR')
 const base = { currency: 'EUR' }
-const own = { ...base, bookId: personal.id, cashAccountId: personal.cash }
-const biz = { ...base, bookId: fie.id, cashAccountId: fie.bank }
+const own = { ...base, bookId: personal.id, accountId: personal.defaultAccount }
+const biz = { ...base, bookId: fie.id, accountId: fie.bank }
 
 // Recorded oldest first, so entry numbers run in date order.
 await recordMoneyIn(client, { ...own, amountMinor: eur('1500'), date: daysAgo(20), description: 'Salary', categoryId: salary })

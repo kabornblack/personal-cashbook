@@ -8,12 +8,12 @@ let u: SqlUser
 const ids: Record<string, string> = {}
 
 const money = (fn: string, amount: number, category: string) =>
-  rpc(u, `${fn}($1,$2,'EUR','2026-03-01','x',$3,$4)`, [u.book, amount, category, u.cash])
+  rpc(u, `${fn}($1,$2,'EUR','2026-03-01','x',$3,$4)`, [u.book, amount, category, u.defaultAccount])
 const person = (fn: string, amount: number) =>
-  rpc(u, `${fn}($1,$2,'EUR','2026-03-02','x',$3,$4)`, [u.book, amount, u.tom, u.cash])
+  rpc(u, `${fn}($1,$2,'EUR','2026-03-02','x',$3,$4)`, [u.book, amount, u.tom, u.defaultAccount])
 const repay = (direction: 'in' | 'out', amount: number) =>
   rpc(u, `record_repayment($1,$2,$3,'EUR','2026-03-03','x',$4,$5)`, [
-    u.book, direction, amount, u.tom, u.cash,
+    u.book, direction, amount, u.tom, u.defaultAccount,
   ])
 const owner = (sql: string, params: unknown[] = []) => transaction((q) => q(sql, params))
 const asUser = (sql: string, params: unknown[] = []) => transaction((q) => q(sql, params), u.id)
@@ -37,27 +37,33 @@ const balance = async () =>
 
 describe('posting recipes', () => {
   it('money_in', async () => {
-    expect(await lines(ids.moneyIn!)).toEqual([[u.cash, 10000], [u.income, -10000]])
+    expect(await lines(ids.moneyIn!)).toEqual([[u.defaultAccount, 10000], [u.income, -10000]])
   })
   it('money_out', async () => {
-    expect(await lines(ids.moneyOut!)).toEqual([[u.expense, 2000], [u.cash, -2000]])
+    expect(await lines(ids.moneyOut!)).toEqual([[u.expense, 2000], [u.defaultAccount, -2000]])
   })
   it('lend', async () => {
-    expect(await lines(ids.lend!)).toEqual([[u.tomAccount, 5000], [u.cash, -5000]])
+    expect(await lines(ids.lend!)).toEqual([[u.tomAccount, 5000], [u.defaultAccount, -5000]])
   })
   it('repayment_in', async () => {
-    expect(await lines(ids.repayIn!)).toEqual([[u.cash, 3000], [u.tomAccount, -3000]])
+    expect(await lines(ids.repayIn!)).toEqual([[u.defaultAccount, 3000], [u.tomAccount, -3000]])
   })
   it('lend 50 then repay 30 leaves 20', async () => {
     expect(await balance()).toBe(2000)
   })
   it('borrow and repayment_out', async () => {
-    expect(await lines(await person('record_borrow', 100))).toEqual([
-      [u.cash, 100], [u.tomAccount, -100],
+    // Tom owes 2000; borrowing 2100 leaves 100 owed to him.
+    expect(await lines(await person('record_borrow', 2100))).toEqual([
+      [u.defaultAccount, 2100], [u.tomAccount, -2100],
     ])
     expect(await lines(await repay('out', 100))).toEqual([
-      [u.tomAccount, 100], [u.cash, -100],
+      [u.tomAccount, 100], [u.defaultAccount, -100],
     ])
+    // Back to where the other tests expect it.
+    await person('record_lend', 2000)
+  })
+  it('refuses a repayment pointing the wrong way', async () => {
+    await expect(repay('out', 1)).rejects.toThrow(/cannot be your repayment/)
   })
 })
 
@@ -68,7 +74,7 @@ describe('reversals', () => {
   })
 
   it('negates the original', async () => {
-    expect(await lines(reversal)).toEqual([[u.cash, 5000], [u.tomAccount, -5000]])
+    expect(await lines(reversal)).toEqual([[u.defaultAccount, 5000], [u.tomAccount, -5000]])
   })
   it('marks the original reversed', async () => {
     const row = await one('select reversed_by r from entries where id=$1', [ids.lend])
@@ -108,24 +114,24 @@ const raw = (postings: Line[]) =>
     }
   })
 
-const cash = () => u.cash
+const main = () => u.defaultAccount
 const income = () => u.income
 
 describe('balance at COMMIT', () => {
   it('rejects an unbalanced entry', async () => {
-    await expect(raw([[cash, 5], [income, -4]])).rejects.toThrow(/unbalanced/)
+    await expect(raw([[main, 5], [income, -4]])).rejects.toThrow(/unbalanced/)
   })
   it('rejects balance only across currencies', async () => {
-    await expect(raw([[cash, 5], [income, -5, 'USD']])).rejects.toThrow(/unbalanced/)
+    await expect(raw([[main, 5], [income, -5, 'USD']])).rejects.toThrow(/unbalanced/)
   })
   it('rejects an entry with no postings', async () => {
     await expect(raw([])).rejects.toThrow(/at least two/)
   })
   it('rejects a single posting', async () => {
-    await expect(raw([[cash, 5]])).rejects.toThrow(/at least two/)
+    await expect(raw([[main, 5]])).rejects.toThrow(/at least two/)
   })
   it('accepts a balanced entry built over several statements', async () => {
-    await expect(raw([[cash, 5], [income, -3], [income, -2]])).resolves.toBeUndefined()
+    await expect(raw([[main, 5], [income, -3], [income, -2]])).resolves.toBeUndefined()
   })
 })
 
@@ -136,7 +142,7 @@ describe('append-only', () => {
         await q(
           `insert into postings (entry_id,account_id,book_id,amount_minor,currency)
            values ($1,$2,$3,$4,'EUR')`,
-          [ids.moneyIn, u.cash, u.book, amount],
+          [ids.moneyIn, u.defaultAccount, u.book, amount],
         )
       }
     })

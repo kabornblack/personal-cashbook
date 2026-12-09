@@ -2,6 +2,7 @@
  * The two-step sign-in, kept apart from the screen so it survives a restart: an
  * installed phone app may be closed while its user is reading their mail.
  */
+import { forgetDevice } from './device.ts'
 import type { LedgerClient } from './ledger/index.ts'
 
 /** Must equal the server's OTP expiry (otp_expiry in supabase/config.toml). */
@@ -110,6 +111,7 @@ export async function dropDeletedAccount(client: LedgerClient): Promise<boolean>
   if (!data.session) return false
   const { error } = await client.auth.getUser()
   if (error?.code !== 'user_not_found') return false
+  forgetDevice()
   await client.auth.signOut({ scope: 'local' })
   return true
 }

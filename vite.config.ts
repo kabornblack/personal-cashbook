@@ -36,6 +36,14 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Long-press on the home-screen icon. Android and desktop; iOS ignores it.
+        shortcuts: [
+          {
+            name: 'Add entry',
+            url: '/#/add',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
       },
       // App shell only. No runtime caching of Supabase calls and no offline writes.
       workbox: {

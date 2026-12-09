@@ -81,9 +81,9 @@ try {
     'add person',
     await a.client.from('counterparties').insert({ book_id: bookId, name: 'Check' }).select('id').single(),
   )
-  const cash = must(
-    'read cash account',
-    await a.client.from('accounts').select('id').eq('book_id', bookId).eq('system_key', 'cash').single(),
+  const main = must(
+    'read the default account',
+    await a.client.from('accounts').select('id').eq('book_id', bookId).eq('system_key', 'default').single(),
   )
   const category = await a.client
     .from('categories')
@@ -96,10 +96,10 @@ try {
     date: new Date().toISOString().slice(0, 10),
     description: 'hosted check',
     counterpartyId: person.id,
-    cashAccountId: cash.id,
+    accountId: main.id,
   })
   check('a ledger RPC records an entry', !!entryId)
-  const denied = await a.client.from('accounts').update({ name: 'x' }).eq('id', cash.id)
+  const denied = await a.client.from('accounts').update({ name: 'x' }).eq('id', main.id)
   check('signed in: writing accounts is refused', denied.error?.code === '42501')
 
   const path = `${a.id}/${entryId}.png`

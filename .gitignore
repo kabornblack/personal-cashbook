@@ -21,3 +21,6 @@ service-account*.json
 # Supabase CLI state
 supabase/.temp/
 supabase/.branches/
+
+# CI test report
+test-report.json

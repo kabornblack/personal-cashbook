@@ -2,7 +2,15 @@ import { useQuery } from '@tanstack/react-query'
 import { dayLabel, isoDate } from '../lib/dates.ts'
 import { balanceIn, yearOf } from '../lib/entry.ts'
 import { formatMoney, type LedgerClient } from '../lib/ledger/index.ts'
-import { type Activity, fetchYearSummaries, type Person, type Setup } from '../lib/reports.ts'
+import { readCache, writeCache } from '../lib/device.ts'
+import {
+  type Activity,
+  fetchYearSummaries,
+  type Person,
+  recentFirst,
+  type Setup,
+  type YearSummary,
+} from '../lib/reports.ts'
 import { Figure } from '../ui/Figure.tsx'
 import { Avatar } from '../ui/parts.tsx'
 import { yearKey } from '../useRecordEntry.ts'
@@ -31,17 +39,18 @@ function totals(people: Person[], home: string) {
       currency,
       owedToYou: balances.reduce((sum, b) => (b > 0n ? sum + b : sum), 0n),
       youOwe: balances.reduce((sum, b) => (b < 0n ? sum - b : sum), 0n),
-      youOweCount: balances.filter((b) => b < 0n).length,
     }
   })
 }
 
 export function Home({
   client,
+  userId,
   setup,
   people,
 }: {
   client: LedgerClient
+  userId: string
   setup: Setup
   people: Person[]
 }) {
@@ -49,12 +58,9 @@ export function Home({
   const [first, ...others] = totals(people, personal?.baseCurrency ?? 'EUR')
   const settled = (p: Person) => p.balances.every((b) => b.balanceMinor === 0n)
   const listed = [...people].sort(
-    (a, b) =>
-      Number(settled(a)) - Number(settled(b)) ||
-      (b.lastActivity?.date ?? '').localeCompare(a.lastActivity?.date ?? '') ||
-      a.name.localeCompare(b.name),
+    (a, b) => Number(settled(a)) - Number(settled(b)) || recentFirst(a, b),
   )
-  const count = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
+  const open = people.filter((p) => !settled(p)).length
 
   return (
     <>
@@ -67,18 +73,15 @@ export function Home({
             className="text-4xl font-semibold text-positive"
           />
         </p>
-        <div className="mt-3 flex items-end justify-between gap-3 border-t border-line pt-3">
-          <div>
-            <h2 className="text-sm text-muted">You owe</h2>
-            <p data-testid="you-owe">
-              <Figure
-                minor={first!.youOwe}
-                currency={first!.currency}
-                className="text-2xl font-medium text-negative"
-              />
-            </p>
-          </div>
-          <p className="text-sm text-muted">to {count(first!.youOweCount)}</p>
+        <div className="mt-3 border-t border-line pt-3">
+          <h2 className="text-sm text-muted">You owe</h2>
+          <p data-testid="you-owe">
+            <Figure
+              minor={first!.youOwe}
+              currency={first!.currency}
+              className="text-2xl font-medium text-negative"
+            />
+          </p>
         </div>
         {others.map((t) => (
           <p key={t.currency} className="mt-2 text-sm text-muted">
@@ -86,12 +89,23 @@ export function Home({
             {formatMoney(t.youOwe, t.currency)}
           </p>
         ))}
+        {/* Counts both directions, so it sits under both figures. */}
+        <p className="mt-2 text-sm text-muted" data-testid="open-people">
+          {open === 0
+            ? 'No one has an open balance'
+            : `${open} ${open === 1 ? 'person has' : 'people have'} an open balance, either way`}
+        </p>
       </section>
 
-      <BusinessYear client={client} setup={setup} />
+      <BusinessYear client={client} userId={userId} setup={setup} />
 
       <section aria-label="People" className="mt-5">
-        <h2 className="font-display text-xl font-semibold">People</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-semibold">People</h2>
+          <a href="#/opening" className="inline-flex min-h-11 items-center font-medium text-primary">
+            Add earlier debt
+          </a>
+        </div>
         {listed.length === 0 ? (
           <div className="mt-2">
             <p className="text-muted">
@@ -159,13 +173,29 @@ function PersonRow({ person, currency }: { person: Person; currency: string }) {
   )
 }
 
-function BusinessYear({ client, setup }: { client: LedgerClient; setup: Setup }) {
+function BusinessYear({
+  client,
+  userId,
+  setup,
+}: {
+  client: LedgerClient
+  userId: string
+  setup: Setup
+}) {
   const book = setup.books.find((b) => b.kind === 'fie')
   const year = yearOf(isoDate(), book?.fiscalYearStartMonth ?? 1)
+  const saved = `year.${book?.id}.${year}`
   const summary = useQuery({
     queryKey: yearKey(book?.id ?? '', year),
-    queryFn: () => fetchYearSummaries(client, book!.id, year),
+    queryFn: async () => {
+      const rows = await fetchYearSummaries(client, book!.id, year)
+      writeCache(userId, saved, rows)
+      return rows
+    },
     enabled: book !== undefined,
+    initialData: () => readCache<YearSummary[]>(userId, saved),
+    // Old as far as the query is concerned, so it is fetched again at once.
+    initialDataUpdatedAt: 0,
   })
   if (!book) return null
 
@@ -200,7 +230,10 @@ function BusinessYear({ client, setup }: { client: LedgerClient; setup: Setup })
               <Figure
                 minor={row.netMinor}
                 currency={row.currency}
-                className="text-2xl font-semibold text-deep"
+                // Plain clay is too faint to read on the tint.
+                className={`text-2xl font-semibold ${
+                  row.netMinor < 0n ? 'text-negativeOnTint' : 'text-deep'
+                }`}
               />
             </p>
           </div>

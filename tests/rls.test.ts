@@ -59,7 +59,7 @@ const common = (book: TestBook) => ({
   currency: 'EUR',
   date: '2026-07-01',
   description: 'private',
-  cashAccountId: book.cash,
+  accountId: book.defaultAccount,
 })
 
 async function populate(user: User, book: TestBook) {
@@ -121,7 +121,7 @@ describe('structure', () => {
 
 describe('reading', () => {
   it('shows A only their own rows in every table and view', async () => {
-    const secrets = [b.id, bookB.id, bookB.tom.id, bookB.tom.accountId, bookB.cash, entryB]
+    const secrets = [b.id, bookB.id, bookB.tom.id, bookB.tom.accountId, bookB.defaultAccount, entryB]
     for (const name of [...TABLES, ...VIEWS]) {
       const mine = must(await a.client.from(name as 'books').select('*'))
       expect(mine.length, `${name}: A should see their own rows`).toBeGreaterThan(0)
@@ -204,7 +204,7 @@ describe('writing', () => {
       }),
       postings: a.client.from('postings').insert({
         entry_id: entryB,
-        account_id: bookB.cash,
+        account_id: bookB.defaultAccount,
         book_id: bookB.id,
         amount_minor: 1,
         currency: 'EUR',
@@ -233,7 +233,7 @@ describe('writing', () => {
       await a.client.from('books').delete().eq('id', bookB.id).select(),
       await a.client.from('counterparties').update({ name: 'x' }).eq('id', bookB.tom.id).select(),
       await a.client.from('counterparties').delete().eq('id', bookB.tom.id).select(),
-      await a.client.from('accounts').update({ name: 'x' }).eq('id', bookB.cash).select(),
+      await a.client.from('accounts').update({ name: 'x' }).eq('id', bookB.defaultAccount).select(),
       await a.client.from('accounts').delete().eq('id', bookB.bank).select(),
       await a.client.from('categories').update({ name: 'x' }).eq('book_id', bookB.id).select(),
       await a.client.from('categories').delete().eq('book_id', bookB.id).select(),
@@ -293,7 +293,7 @@ describe('writing', () => {
       recordLend(a.client, {
         ...common(bookA),
         counterpartyId: bookA.tom.id,
-        cashAccountId: bookB.cash,
+        accountId: bookB.defaultAccount,
       }),
     ]
     const results = await Promise.allSettled(calls)
@@ -348,7 +348,7 @@ describe('writing', () => {
       await q(
         `insert into public.postings (entry_id, account_id, book_id, amount_minor, currency)
          values ($1, $2, $3, 1, 'EUR')`,
-        [rows[0].id, bookB.cash, bookA.id],
+        [rows[0].id, bookB.defaultAccount, bookA.id],
       )
     })
     await expect(posting).rejects.toThrow(/foreign key/)
