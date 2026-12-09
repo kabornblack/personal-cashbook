@@ -521,7 +521,8 @@ AL. REPAYMENT DIRECTION is checked by the database: 'in' only while they owe the
    The app sends unconfirmed entries one at a time, in the order they were saved.
 
 AM. HOW CHANGES LAND. Work on a branch, open a pull request, wait for CI to be
-   green, then merge. Never push to main directly.
+   green, then merge. Never push to main directly. THE USER MERGES, not the agent,
+   until branch protection is on, so each slice has one place to read the diff.
 
 ## Next slice, first item
 CREATE A PERSON OFFLINE. Adding a counterparty still needs a connection, which
