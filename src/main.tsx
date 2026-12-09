@@ -1,15 +1,14 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+// The entry point: only what the first paint needs. See Front.tsx.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App.tsx'
+import { Front } from './Front.tsx'
+import { storedUserId } from './lib/session.ts'
 import './index.css'
 
-const queryClient = new QueryClient()
+const loadRest = () => import('./App.tsx')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
+    <Front initialUser={storedUserId()} load={loadRest} />
   </StrictMode>,
 )

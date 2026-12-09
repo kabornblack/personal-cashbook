@@ -130,18 +130,31 @@ function localToday(): string {
 
 /**
  * Adds someone money can be lent to or borrowed from, in one book. Their account
- * is created by the database. Resolves to the person's id.
+ * is created by the database.
+ *
+ * The caller chooses the id (a random UUID), so that entries can name a person
+ * not yet sent, and sending the same id again changes nothing. Resolves to the id
+ * the person has: if the book already holds someone of that name, which it allows
+ * only once, theirs.
  */
 export async function addPerson(
   client: LedgerClient,
-  args: { bookId: string; name: string },
+  args: { id: string; bookId: string; name: string },
 ): Promise<string> {
-  const result = await client
+  const name = args.name.trim()
+  const { error } = await client
     .from('counterparties')
-    .insert({ book_id: args.bookId, name: args.name.trim() })
-    .select('id')
-    .single()
-  return unwrap(result).id
+    .upsert({ id: args.id, book_id: args.bookId, name }, { onConflict: 'id', ignoreDuplicates: true })
+  if (!error) return args.id
+  // unique_violation: with the id excused above, it can only be the name.
+  if (error.code === '23505') {
+    const others = unwrap(
+      await client.from('counterparties').select('id, name').eq('book_id', args.bookId),
+    )
+    const same = others.find((p) => p.name.toLowerCase() === name.toLowerCase())
+    if (same) return same.id
+  }
+  throw new LedgerError(error.message, error.code)
 }
 
 /** Each function resolves to the new entry's id. */

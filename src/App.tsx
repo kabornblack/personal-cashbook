@@ -1,14 +1,26 @@
-// Sign-in state decides between the sign-in screen and the app.
+// Everything behind the first paint. Sign-in state decides between the sign-in
+// screen and the app.
 import type { Session } from '@supabase/supabase-js'
-import { useQueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import type { Desk } from './Front.tsx'
 import { clearCache } from './lib/device.ts'
+import { storedUserId } from './lib/session.ts'
 import { ACCOUNT_GONE, dropDeletedAccount } from './lib/signIn.ts'
-import { storedUserId, supabase } from './lib/supabase.ts'
+import { supabase } from './lib/supabase.ts'
 import { Shell } from './Shell.tsx'
 import { SignIn } from './SignIn.tsx'
 
-export default function App() {
+export default function App({ desk }: { desk: Desk }) {
+  const [queryClient] = useState(() => new QueryClient())
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SignedInOrNot desk={desk} />
+    </QueryClientProvider>
+  )
+}
+
+function SignedInOrNot({ desk }: { desk: Desk }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [notice, setNotice] = useState('')
   const queryClient = useQueryClient()
@@ -33,7 +45,13 @@ export default function App() {
   // round trip, or fail without a connection, while the session is still stored
   // on the device; a real sign-out removes it.
   const userId = session?.user.id ?? storedUserId()
-  if (userId) return <Shell key={userId} client={supabase} userId={userId} />
+  const { setUser } = desk
+  useEffect(() => setUser(userId), [setUser, userId])
+
+  if (userId) {
+    // The front hears of a new user one render later.
+    return desk.userId === userId ? <Shell key={userId} client={supabase} desk={desk} /> : null
+  }
   if (session === undefined) return <main className="p-screen text-muted">Loading…</main>
   return (
     <main className="mx-auto max-w-md p-screen">

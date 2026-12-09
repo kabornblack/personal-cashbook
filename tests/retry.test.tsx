@@ -9,8 +9,9 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { clearCache, outbox } from '../src/lib/device.ts'
+import type { Draft } from '../src/lib/entry.ts'
 import { formatMoney, isTransient, LedgerError, type LedgerClient } from '../src/lib/ledger/index.ts'
-import { Shell } from '../src/Shell.tsx'
+import { app } from './app.tsx'
 
 const eur = (minor: bigint) => formatMoney(minor, 'EUR')
 const USER = 'user-1'
@@ -24,6 +25,8 @@ function server() {
     reading: true,
     attempts: [] as Array<Record<string, unknown>>,
     entries: new Map<string, string>(),
+    /** Every write that got through, in order. */
+    sent: [] as Array<{ what: string; body: Record<string, unknown> }>,
   }
   const people = [
     ['tom', 'Tom', '2026-12-01', '1000'],
@@ -70,6 +73,11 @@ function server() {
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname.replace('/rest/v1/', '')
+    if (!path.startsWith('rpc/') && init?.method === 'POST') {
+      if (state.writes[0] === 'down') throw new TypeError('network down')
+      state.sent.push({ what: path, body: JSON.parse(String(init.body)) })
+      return new Response(null, { status: 201 })
+    }
     if (!path.startsWith('rpc/')) {
       if (!state.reading) throw new TypeError('network down')
       return json(tables[path] ?? [])
@@ -82,6 +90,7 @@ function server() {
     if (mode === 'mismatch') return json({ code: 'CB001', message: 'already used' }, 400)
     const id = String(args.p_request_id)
     if (!state.entries.has(id)) state.entries.set(id, JSON.stringify(args))
+    state.sent.push({ what: path, body: args })
     if (mode === 'lose-answer') throw new TypeError('network down')
     return json(`entry-${id}`)
   }
@@ -93,11 +102,11 @@ function server() {
   return { state, client }
 }
 
-function open(client: LedgerClient) {
+function open(client: LedgerClient, when?: Promise<unknown>) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <QueryClientProvider client={queries}>
-      <Shell client={client} userId={USER} />
+      {app(client, USER, when)}
     </QueryClientProvider>,
   )
   return { person: userEvent.setup(), view, queries }
@@ -280,7 +289,7 @@ describe('opening the app again', () => {
     await lend(second.person)
     await screen.findByText(/Not sent yet: Lent to Tom/)
     const [kept] = outbox(USER)
-    expect(kept!.amountMinor).toBe(5_000n)
+    expect((kept as Draft).amountMinor).toBe(5_000n)
 
     // Closed before it got through, and opened again with a connection.
     second.view.unmount()
@@ -330,4 +339,84 @@ describe('Home', () => {
     const link = screen.getByRole('link', { name: 'Add earlier debt' })
     expect(link.getAttribute('href')).toBe('#/opening')
   })
+})
+
+describe('taps before the rest of the app has loaded', () => {
+  /** One visit to fill the cache, then Add opened with the rest held back. */
+  async function early() {
+    const { state, client } = server()
+    const first = open(client)
+    await screen.findByTestId('person-Tom')
+    first.view.unmount()
+    first.queries.clear()
+
+    let arrive!: () => void
+    const held = new Promise<void>((resolve) => (arrive = resolve))
+    window.location.hash = '#/add'
+    const app_ = open(client, held)
+    return { state, client, arrive, ...app_ }
+  }
+
+  it('are kept, shown as kept, and sent once when it arrives', async () => {
+    const { state, person, arrive } = await early()
+    await lend(person)
+
+    // Nothing behind the first paint exists yet.
+    expect(
+      await screen.findByText(/Kept on this device, not sent yet: Lent to Tom/),
+    ).toBeTruthy()
+    expect(state.attempts).toHaveLength(0)
+    const [kept] = outbox(USER)
+
+    state.writes = ['down']
+    arrive()
+    // Once in the figures, as any save is; not left out and not counted twice.
+    await waitFor(() =>
+      expect(screen.getByTestId('person-Tom').textContent).toContain(eur(6_000n)),
+    )
+    state.writes = ['ok']
+    await waitFor(() => expect(outbox(USER)).toEqual([]), slowly)
+    expect(requestIds(state.attempts)).toEqual(new Set([kept!.requestId]))
+    expect(state.entries.size).toBe(1)
+  }, 20_000)
+
+  it('survive the app being closed before it ever arrives', async () => {
+    const { state, client, person, view, queries } = await early()
+    await lend(person)
+    view.unmount()
+    queries.clear()
+    expect(outbox(USER)).toHaveLength(1)
+    open(client)
+    await waitFor(() => expect(state.entries.size).toBe(1), slowly)
+  }, 20_000)
+
+  it('stay on the screen when it arrives half way through typing', async () => {
+    const { person, arrive } = await early()
+    const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
+    const five = pad.getByRole('button', { name: '5' })
+    await person.click(five)
+    arrive()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    // The very same button: the screen was not rebuilt under the finger.
+    expect(pad.getByRole('button', { name: '5' })).toBe(five)
+    expect(five.isConnected).toBe(true)
+    await person.click(pad.getByRole('button', { name: '0' }))
+    await person.click(chips().getByRole('button', { name: 'Tom' }))
+    expect(saveButton().textContent).toBe(`Save — Tom owes you ${eur(6_000n)}`)
+  })
+
+  it('include adding a person, who is sent before the loan to them', async () => {
+    const { state, person, arrive } = await early()
+    await person.click(screen.getByRole('button', { name: '5' }))
+    await person.click(screen.getByRole('button', { name: 'Someone else' }))
+    const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
+    await person.type(sheet.getByLabelText('Name'), 'Mart')
+    await person.click(sheet.getByRole('button', { name: 'Add “Mart”' }))
+    await person.click(saveButton())
+
+    arrive()
+    await waitFor(() => expect(outbox(USER)).toEqual([]), slowly)
+    expect(state.sent.map((s) => s.what)).toEqual(['counterparties', 'rpc/record_lend'])
+    expect(state.sent[1]!.body.p_counterparty_id).toBe(state.sent[0]!.body.id)
+  }, 20_000)
 })

@@ -1,4 +1,5 @@
-// Small shared pieces: avatar and the two icons. No icon library for two icons.
+// Small shared pieces: avatar, the Add button and the two icons. No icon library
+// for two icons.
 
 export function initials(name: string): string {
   const words = name.trim().split(/\s+/)
@@ -19,6 +20,23 @@ export function Avatar({ name, quiet = false }: { name: string; quiet?: boolean 
     >
       {initials(name)}
     </span>
+  )
+}
+
+/** Home's one large button, fixed to the bottom. */
+export function AddButton({ onClick }: { onClick?: () => void }) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 bg-ground pt-2 pb-[max(env(safe-area-inset-bottom),1rem)]">
+      <div className="mx-auto max-w-md px-screen">
+        <a
+          href="#/add"
+          onClick={onClick}
+          className="flex min-h-14 w-full items-center justify-center rounded-full bg-primary font-semibold text-surface active:bg-deep"
+        >
+          Add entry
+        </a>
+      </div>
+    </div>
   )
 }
 

@@ -70,6 +70,33 @@ export interface Draft {
   repayment?: 'in' | 'out'
 }
 
+/**
+ * Someone added here, waiting to be sent like any entry. The id is chosen on the
+ * device, so that entries can name them before the database has heard of them.
+ */
+export interface NewPerson {
+  kind: 'person'
+  /** Their id. */
+  requestId: string
+  bookId: string
+  name: string
+}
+
+/** What waits in the outbox. */
+export type Queued = Draft | NewPerson
+
+export const isNewPerson = (item: Queued): item is NewPerson => 'kind' in item
+
+/** How someone just added is listed. */
+export const newcomer = (added: NewPerson): Person => ({
+  bookId: added.bookId,
+  counterpartyId: added.requestId,
+  name: added.name,
+  archived: false,
+  balances: [],
+  lastActivity: null,
+})
+
 /** A repayment goes whichever way the debt does. Null when nothing is owed. */
 export function repaymentDirection(balanceMinor: bigint): 'in' | 'out' | null {
   return balanceMinor > 0n ? 'in' : balanceMinor < 0n ? 'out' : null

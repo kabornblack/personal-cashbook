@@ -6,8 +6,9 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { outbox } from '../src/lib/device.ts'
 import { formatMoney } from '../src/lib/ledger/index.ts'
-import { Shell } from '../src/Shell.tsx'
+import { app } from './app.tsx'
 import { createUser, must, pool, postingsOf, type User } from './helpers.ts'
 
 type Gate = (url: string) => Promise<Response | null>
@@ -25,15 +26,19 @@ async function newUser() {
   return { user, control }
 }
 
-function open(user: User) {
+function mount(user: User) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={queries}>
-      <Shell client={user.client} userId={user.id} />
-    </QueryClientProvider>,
+  const view = render(
+    <QueryClientProvider client={queries}>{app(user.client, user.id)}</QueryClientProvider>,
   )
-  return userEvent.setup()
+  const close = () => {
+    view.unmount()
+    queries.clear()
+  }
+  return { person: userEvent.setup(), close }
 }
+
+const open = (user: User) => mount(user).person
 
 beforeEach(() => {
   window.location.hash = ''
@@ -422,4 +427,145 @@ describe('without a connection', () => {
       flag.mockRestore()
     }
   })
+})
+
+describe('a new person without a connection', () => {
+  /** A returning user, then no connection; `sent` lists the writes that got out. */
+  async function returning() {
+    const { user, control } = await newUser()
+    const first = mount(user)
+    // One visit with a connection fills what the device remembers.
+    await screen.findByRole('link', { name: 'Record an earlier debt' })
+    first.close()
+
+    const sent: string[] = []
+    let method = 'GET'
+    keep = (init) => (method = init?.method ?? 'GET')
+    const note = (url: string) => {
+      const path = new URL(url).pathname.replace('/rest/v1/', '')
+      if (method === 'POST') sent.push(path)
+    }
+    const offline = () => {
+      control.gate = async () => {
+        throw new TypeError('network down')
+      }
+    }
+    const online = () => {
+      control.gate = async (url) => {
+        note(url)
+        return null
+      }
+    }
+    return { user, control, sent, offline, online }
+  }
+
+  // Straight from the database, which the test's own client cannot reach offline.
+  const storedPeople = async (user: User) =>
+    (
+      await pool.query<{ id: string; name: string }>(
+        `select c.id, c.name from counterparties c join books b on b.id = c.book_id
+          where b.owner_id = $1`,
+        [user.id],
+      )
+    ).rows
+
+  async function lendToNew(person: Person, name: string) {
+    await keys(person, '50')
+    await who(person, name)
+    await waitFor(() =>
+      expect(saveButton().textContent).toBe(`Save — ${name} owes you ${eur(5_000n)}`),
+    )
+    await person.click(saveButton())
+  }
+
+  const queued = (user: User) =>
+    outbox(user.id).map((item) => ('kind' in item ? 'person' : item.shape))
+
+  it('is added and lent to, then both arrive once, the person first', async () => {
+    const { user, sent, offline, online } = await returning()
+    offline()
+    window.location.hash = '#/add'
+    const second = mount(user)
+    await lendToNew(second.person, 'Mart')
+
+    // Saved here, in order, and nowhere else.
+    await screen.findByText(/Not sent yet: Lent to Mart/)
+    await waitFor(() => expect(screen.getByTestId('person-Mart').textContent).toContain(eur(5_000n)))
+    expect(queued(user)).toEqual(['person', 'lent'])
+    expect(screen.queryByText(/new person Mart/)).toBeNull()
+    expect(await storedPeople(user)).toEqual([])
+
+    // The app is closed and opened again, still without a connection: the new
+    // person is still there to be chosen.
+    second.close()
+    window.location.hash = '#/add'
+    const third = mount(user)
+    await third.person.click(screen.getByTestId('second-row'))
+    expect(
+      within(screen.getByRole('dialog', { name: 'Who?' })).getByRole('button', { name: /Mart/ }),
+    ).toBeTruthy()
+    expect(queued(user)).toEqual(['person', 'lent'])
+
+    online()
+    await waitFor(() => expect(outbox(user.id)).toEqual([]), { timeout: 15_000 })
+    expect(sent).toEqual(['counterparties', 'rpc/record_lend'])
+    const [mart, ...others] = await storedPeople(user)
+    expect(others).toEqual([])
+    expect(mart!.name).toBe('Mart')
+    expect(await ledger(user)).toMatchObject([
+      { kind: 'lend', postings: [['Mart', 5_000n], ['default', -5_000n]] },
+    ])
+  }, 30_000)
+
+  it('is added once when the answer to adding them is lost', async () => {
+    const { user, control, offline } = await returning()
+    offline()
+    window.location.hash = '#/add'
+    const app_ = mount(user)
+    await lendToNew(app_.person, 'Mart')
+    await screen.findByText(/Not sent yet/)
+
+    // The connection returns, but the first answer about the person goes missing
+    // after the database has written them.
+    let init: RequestInit | undefined
+    keep = (next) => (init = next)
+    let lose = true
+    control.gate = async (url) => {
+      if (!lose || init?.method !== 'POST' || !url.includes('/counterparties')) return null
+      lose = false
+      await fetch(url, init)
+      throw new TypeError('network down')
+    }
+    await waitFor(() => expect(outbox(user.id)).toEqual([]), { timeout: 25_000 })
+    expect(lose).toBe(false)
+    expect(await storedPeople(user)).toHaveLength(1)
+    expect(await ledger(user)).toHaveLength(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+  }, 40_000)
+
+  it('who turns out to exist already is that person, not a second one', async () => {
+    const { user, offline, online } = await returning()
+    // Added meanwhile from somewhere else, which this device has not seen.
+    const book = must(await user.client.from('books').select('id').eq('kind', 'personal').single())
+    const theirs = must(
+      await user.client
+        .from('counterparties')
+        .insert({ book_id: book.id, name: 'Mart' })
+        .select('id')
+        .single(),
+    ).id
+    offline()
+    window.location.hash = '#/add'
+    const app_ = mount(user)
+    await lendToNew(app_.person, 'mart')
+    await screen.findByText(/Not sent yet/)
+
+    online()
+    await waitFor(() => expect(outbox(user.id)).toEqual([]), { timeout: 25_000 })
+    expect(await storedPeople(user)).toEqual([{ id: theirs, name: 'Mart' }])
+    expect(await ledger(user)).toMatchObject([
+      { kind: 'lend', postings: [['Mart', 5_000n], ['default', -5_000n]] },
+    ])
+    expect(screen.queryByRole('alert')).toBeNull()
+  }, 40_000)
 })

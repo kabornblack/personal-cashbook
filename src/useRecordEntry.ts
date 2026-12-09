@@ -1,13 +1,31 @@
 // Optimistic saving: the figures change at once. A write whose answer is lost is
-// sent again, with the same request id, until the database answers; only a
-// refusal puts the figures back. Lives above the screens, so it outlasts the Add
-// screen closing, and unsent entries are kept on the device, so it outlasts the
-// app closing too.
+// sent again, with the same id, until the database answers; only a refusal puts
+// the figures back. Lives above the screens, so it outlasts the Add screen
+// closing, and what is unsent is kept on the device, so it outlasts the app
+// closing too. New people and entries share one queue.
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
-import { dropFromOutbox, keepInOutbox, outbox, writeCache } from './lib/device.ts'
-import { applyToPeople, applyToYear, type Draft, record, yearOf } from './lib/entry.ts'
-import { isTransient, type LedgerClient } from './lib/ledger/index.ts'
+import {
+  cachePerson,
+  dropFromOutbox,
+  keepInOutbox,
+  outbox,
+  renameInOutbox,
+  uncachePerson,
+  writeCache,
+} from './lib/device.ts'
+import {
+  applyToPeople,
+  applyToYear,
+  type Draft,
+  isNewPerson,
+  newcomer,
+  type Queued,
+  record,
+  yearOf,
+} from './lib/entry.ts'
+import type { Inbox } from './lib/inbox.ts'
+import { addPerson, isTransient, type LedgerClient } from './lib/ledger/index.ts'
 import type { Person, YearSummary } from './lib/reports.ts'
 
 export const peopleKey = ['people'] as const
@@ -33,15 +51,30 @@ export function useReadBetweenSaves() {
 export function useRecordEntry(
   client: LedgerClient,
   userId: string,
-  onFailed: (draft: Draft, error: Error) => void,
+  inbox: Inbox,
+  onFailed: (item: Queued, error: Error) => void,
 ) {
   const cache = useQueryClient()
   // Signed out: stop trying, and leave what is unsent for the next sign-in.
   const alive = useRef(true)
-  // Entries left over from an earlier run. They are not applied to the figures:
-  // the server may already have them.
+  // Items left over from an earlier run. Entries among them are not applied to
+  // the figures: the server may already have them.
   const resumed = useRef(new Set<string>())
   const resumedOnce = useRef(false)
+  // People the server knows under another id than the one chosen here.
+  const renamed = useRef(new Map<string, string>())
+
+  function asSent(draft: Draft): Draft {
+    const to = draft.person && renamed.current.get(draft.person.id)
+    return to ? { ...draft, person: { ...draft.person!, id: to } } : draft
+  }
+
+  function unlist(id: string) {
+    uncachePerson(userId, id)
+    cache.setQueryData<Person[]>(peopleKey, (people) =>
+      people?.filter((p) => p.counterpartyId !== id),
+    )
+  }
 
   function apply(draft: Draft, sign: 1n | -1n) {
     cache.setQueryData<Person[]>(peopleKey, (people) => people && applyToPeople(people, draft, sign))
@@ -57,14 +90,33 @@ export function useRecordEntry(
     // Offline attempts fail and are retried, rather than waiting on the library's
     // idea of being online, which is wrong for an app opened without a connection.
     networkMode: 'always',
-    // One at a time, in the order saved: a repayment must not overtake the loan
-    // it repays, or the database would rightly refuse it.
+    // One at a time, in the order saved: a person must arrive before the loan to
+    // them, and a loan before its repayment, or the database would refuse.
     scope: { id: 'ledger' },
     retry: (_, error) => alive.current && isTransient(error),
     retryDelay,
-    mutationFn: (draft: Draft) => record(client, draft),
-    onMutate: async (draft) => {
-      keepInOutbox(userId, draft)
+    mutationFn: (item: Queued) => {
+      // The wait before an attempt may have outlasted the sign-in.
+      if (!alive.current) return Promise.reject(new Error('Stopped'))
+      return isNewPerson(item)
+        ? addPerson(client, { id: item.requestId, bookId: item.bookId, name: item.name })
+        : record(client, asSent(item))
+    },
+    onMutate: async (item): Promise<{ before?: Person }> => {
+      keepInOutbox(userId, item)
+      if (isNewPerson(item)) {
+        // Listed at once, even when left over: listing someone twice is nothing.
+        const person = newcomer(item)
+        cachePerson(userId, person)
+        await cache.cancelQueries({ queryKey: peopleKey })
+        cache.setQueryData<Person[]>(peopleKey, (people) =>
+          !people || people.some((p) => p.counterpartyId === item.requestId)
+            ? people
+            : [...people, person],
+        )
+        return {}
+      }
+      const draft = item
       if (resumed.current.has(draft.requestId)) return {}
       // A refetch already on its way must not overwrite the new figures.
       await cache.cancelQueries({ queryKey: peopleKey })
@@ -75,17 +127,27 @@ export function useRecordEntry(
       apply(draft, 1n)
       return { before }
     },
-    onSuccess: (_, draft) => {
-      dropFromOutbox(userId, draft.requestId)
+    onSuccess: (id, item) => {
+      dropFromOutbox(userId, item.requestId)
+      if (isNewPerson(item) && id !== item.requestId) {
+        renamed.current.set(item.requestId, id)
+        renameInOutbox(userId, item.requestId, id)
+        if (alive.current) unlist(item.requestId)
+      }
       // So that closing the app now does not reopen it on the old figures.
       const people = cache.getQueryData<Person[]>(peopleKey)
       if (alive.current && people && cache.isMutating({ mutationKey }) === 1) {
         writeCache(userId, 'people', people)
       }
     },
-    onError: (error, draft, context) => {
+    onError: (error, item, context) => {
       if (!alive.current) return
-      dropFromOutbox(userId, draft.requestId)
+      dropFromOutbox(userId, item.requestId)
+      if (isNewPerson(item)) {
+        unlist(item.requestId)
+        return onFailed(item, error)
+      }
+      const draft = asSent(item)
       if (!resumed.current.has(draft.requestId)) {
         apply(draft, -1n)
         const before = context?.before
@@ -112,21 +174,25 @@ export function useRecordEntry(
   })
 
   const { mutate } = mutation
-  const save = useCallback((draft: Draft) => mutate(draft), [mutate])
+  const save = useCallback((item: Queued) => mutate(item), [mutate])
 
   useEffect(() => {
     alive.current = true
     if (!resumedOnce.current) {
       resumedOnce.current = true
-      for (const draft of outbox(userId)) {
-        resumed.current.add(draft.requestId)
-        save(draft)
+      for (const item of outbox(userId)) {
+        // What the inbox still holds was saved just now, and follows below.
+        if (inbox.holds(item.requestId)) continue
+        resumed.current.add(item.requestId)
+        save(item)
       }
     }
+    const disconnect = inbox.connect(save)
     return () => {
+      disconnect()
       alive.current = false
     }
-  }, [userId, save])
+  }, [userId, inbox, save])
 
-  return { save, isResumed: (requestId: string) => resumed.current.has(requestId) }
+  return { isResumed: (requestId: string) => resumed.current.has(requestId) }
 }

@@ -1,7 +1,6 @@
 // The screen that matters most: amount, who or what, save. The keypad is our
 // own, so no OS keyboard appears. With `opening`, the same screen records debts
 // that already existed.
-import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Amount, amountOf, EMPTY, type Key, press } from '../lib/amountPad.ts'
 import { dayLabel, isoDate } from '../lib/dates.ts'
@@ -13,16 +12,16 @@ import {
   bookFor,
   type Draft,
   landsIn,
+  type NewPerson,
   OPENING_SHAPES,
   repaymentDirection,
   SHAPES,
   standing,
 } from '../lib/entry.ts'
-import { addPerson, currencyExponent, formatMoney, type LedgerClient } from '../lib/ledger/index.ts'
+import { currencyExponent, formatMoney } from '../lib/ledger/index.ts'
 import { type Person, recentFirst, type Setup } from '../lib/reports.ts'
 import { Figure } from '../ui/Figure.tsx'
 import { Avatar, BackspaceIcon } from '../ui/parts.tsx'
-import { peopleKey } from '../useRecordEntry.ts'
 import { Picker } from './Picker.tsx'
 
 const KEYS: Key[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back']
@@ -36,7 +35,6 @@ const remembered = (key: string) => {
 }
 
 export function AddEntry({
-  client,
   setup,
   people,
   opening = false,
@@ -44,8 +42,8 @@ export function AddEntry({
   unavailable,
   unsent = 0,
   onSave,
+  onAddPerson,
 }: {
-  client: LedgerClient
   setup: Setup | undefined
   people: Person[] | undefined
   opening?: boolean
@@ -56,8 +54,8 @@ export function AddEntry({
   /** Earlier entries still on their way to the server. */
   unsent?: number
   onSave: (draft: Draft) => void
+  onAddPerson: (person: NewPerson) => void
 }) {
-  const cache = useQueryClient()
   const [shape, setShape] = useState<AnyShape>(
     initial?.shape ?? (opening ? 'owed_to_you' : 'lent'),
   )
@@ -182,14 +180,10 @@ export function AddEntry({
 
   const closePicker = useCallback(() => setPicking(false), [])
 
-  async function create(name: string) {
-    const bookId = book!.id
-    const id = await addPerson(client, { bookId, name })
-    await cache.cancelQueries({ queryKey: peopleKey })
-    cache.setQueryData<Person[]>(peopleKey, (list) => [
-      ...(list ?? []),
-      { bookId, counterpartyId: id, name, archived: false, balances: [], lastActivity: null },
-    ])
+  // No waiting: they are queued like an entry, ahead of any that names them.
+  function create(name: string) {
+    const id = crypto.randomUUID()
+    onAddPerson({ kind: 'person', requestId: id, bookId: book!.id, name })
     setPersonId(id)
     setPicking(false)
   }

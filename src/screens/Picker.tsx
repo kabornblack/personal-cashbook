@@ -22,11 +22,9 @@ export function Picker({
   onPick: (id: string) => void
   onClose: () => void
   /** When given, a name that is not in the list can be added. */
-  onCreate?: (name: string) => Promise<void>
+  onCreate?: (name: string) => void
 }) {
   const [typed, setTyped] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const wanted = typed.trim().toLowerCase()
   const shown = choices.filter((c) => c.name.toLowerCase().includes(wanted))
   const exact = choices.find((c) => c.name.toLowerCase() === wanted)
@@ -37,18 +35,10 @@ export function Picker({
     return () => window.removeEventListener('keydown', escape)
   }, [onClose])
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault()
     if (exact) return onPick(exact.id)
-    if (!onCreate || wanted === '' || busy) return
-    setBusy(true)
-    setError('')
-    try {
-      await onCreate(typed.trim())
-    } catch (problem) {
-      setError(`Could not add them: ${(problem as Error).message}`)
-      setBusy(false)
-    }
+    if (onCreate && wanted !== '') onCreate(typed.trim())
   }
 
   return (
@@ -80,16 +70,10 @@ export function Picker({
             </label>
             {wanted !== '' && !exact && (
               <button
-                disabled={busy}
                 className="mt-2 min-h-12 w-full rounded-control bg-primary font-semibold text-surface active:bg-deep"
               >
                 Add “{typed.trim()}”
               </button>
-            )}
-            {error && (
-              <p role="alert" className="mt-2 text-sm text-negative">
-                {error}
-              </p>
             )}
           </form>
         )}
