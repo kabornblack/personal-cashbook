@@ -53,6 +53,9 @@ export function AddEntry({
   unsent = 0,
   onSave,
   onAddPerson,
+  presetPerson,
+  edit,
+  backHref = '#/',
 }: {
   setup: Setup | undefined
   people: Person[] | undefined
@@ -64,6 +67,12 @@ export function AddEntry({
   /** Earlier entries still on their way to the server. */
   unsent?: number
   onSave: (draft: Draft) => void
+  /** Opens with this person chosen, and the Someone side. */
+  presetPerson?: string
+  /** Correcting a recorded entry: nothing is queued, and the screen waits for the answer. */
+  edit?: { busy: boolean; error?: string }
+  /** Where Cancel goes. */
+  backHref?: string
   /** Adds someone on their own. Not used by earlier debts: they bring their person. */
   onAddPerson: (person: NewPerson) => void
 }) {
@@ -71,12 +80,18 @@ export function AddEntry({
   const [selection, setSelection] = useState<Selection>(() => {
     if (opening) return initial ? (initial.shape as OpeningShape) : 'owed_to_you'
     if (initial) return choiceOf(initial)
+    const preset = presetPerson ? people?.find((p) => p.counterpartyId === presetPerson) : undefined
+    if (preset) {
+      // Pay whichever way settles up; with nothing owed, the usual first choice.
+      const owed = preset.balances[0]?.balanceMinor ?? 0n
+      return owed > 0n ? 'paid_me' : 'paid_them'
+    }
     return SIDES[remembered(LAST_SIDE) === 'business' ? 'business' : 'someone'].choices[0]!
   })
   const [amount, setAmount] = useState<Amount>(() =>
     initial ? amountOf(initial.amountMinor, currencyExponent(initial.currency)) : EMPTY,
   )
-  const [personId, setPersonId] = useState(initial?.person?.id)
+  const [personId, setPersonId] = useState(initial?.person?.id ?? presetPerson)
   const [categoryId, setCategoryId] = useState(initial?.category?.id)
   const [date, setDate] = useState(initial?.date ?? isoDate())
   const [note, setNote] = useState(initial?.note ?? '')
@@ -97,6 +112,8 @@ export function AddEntry({
   )
   // A double tap must not record the entry twice.
   const done = useRef(false)
+  // One correction is one decision: every attempt to save it carries the same id.
+  const editId = useRef(crypto.randomUUID())
 
   // The side decides the book; the book decides who can be chosen; the person's
   // balance decides what the entry is called.
@@ -167,9 +184,9 @@ export function AddEntry({
   const saveLabel = missing || `Save — ${consequence}`
 
   function save() {
-    if (missing || !book || done.current) return
+    if (missing || !book || done.current || edit?.busy) return
     const draft: Draft = {
-      requestId: crypto.randomUUID(),
+      requestId: edit ? editId.current : crypto.randomUUID(),
       shape,
       book,
       amountMinor: amount.minor,
@@ -193,7 +210,7 @@ export function AddEntry({
         // Only a convenience.
       }
     }
-    if (opening) {
+    if (opening && !edit) {
       // A new person arrives with the debt, in one piece.
       setFresh(undefined)
       // Stay here: people usually have more than one earlier debt.
@@ -202,7 +219,7 @@ export function AddEntry({
       setPersonId(undefined)
       setNote('')
       setNoteOpen(false)
-    } else {
+    } else if (!edit) {
       done.current = true
     }
     onSave(draft)
@@ -267,13 +284,13 @@ export function AddEntry({
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-3 px-screen pt-[max(env(safe-area-inset-top),0.5rem)] pb-[max(env(safe-area-inset-bottom),1rem)]">
       <header className="flex items-center justify-between">
-        <a href="#/" className={side}>
+        <a href={backHref} className={side}>
           {recorded ? 'Done' : 'Cancel'}
         </a>
         {/* In the header, so that it costs the keypad no height. */}
         <div className="text-center">
           <h1 className="font-display text-lg leading-6 font-semibold">
-            {opening ? 'Earlier debts' : 'Add entry'}
+            {edit ? 'Edit entry' : opening ? 'Earlier debts' : 'Add entry'}
           </h1>
           {unsent > 0 && (
             <p role="status" className="text-xs text-muted">
@@ -281,7 +298,12 @@ export function AddEntry({
             </p>
           )}
         </div>
-        <button type="button" className={`${side} justify-end`} disabled={!!missing} onClick={save}>
+        <button
+          type="button"
+          className={`${side} justify-end`}
+          disabled={!!missing || edit?.busy}
+          onClick={save}
+        >
           Save
         </button>
       </header>
@@ -464,14 +486,19 @@ export function AddEntry({
         ))}
       </div>
 
+      {edit?.error && (
+        <p role="alert" className="text-sm text-negative">
+          {edit.error}
+        </p>
+      )}
       <button
         type="button"
-        disabled={!!missing}
+        disabled={!!missing || edit?.busy}
         onClick={save}
         data-testid="save"
         className="min-h-14 rounded-full bg-primary px-4 font-semibold text-balance text-surface active:bg-deep disabled:bg-tint disabled:text-muted"
       >
-        {saveLabel}
+        {edit?.busy ? 'Saving…' : saveLabel}
       </button>
 
       {picking && info.needs === 'person' && (

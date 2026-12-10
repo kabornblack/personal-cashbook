@@ -55,7 +55,7 @@ const subscribe = (changed: () => void) => {
   return () => window.removeEventListener('hashchange', changed)
 }
 
-const isAdd = (route: string) => route === '#/add' || route === '#/opening'
+const isAdd = (route: string) => route.startsWith('#/add') || route === '#/opening'
 
 /** Runs `load` once the screen has been painted. */
 function useAfterPaint(load: () => Promise<{ default: Rest }>) {
@@ -117,6 +117,8 @@ export function Front({
           key={userId}
           userId={userId}
           opening={route === '#/opening'}
+          // "#/add/<person>": Add, opened for someone.
+          presetPerson={/^#\/add\/([^/?]+)/.exec(route)?.[1]}
           inbox={inbox!}
           live={published?.userId === userId ? published : undefined}
           again={again}
@@ -131,6 +133,7 @@ export function Front({
 function AddPage({
   userId,
   opening,
+  presetPerson,
   inbox,
   live,
   again,
@@ -138,6 +141,7 @@ function AddPage({
 }: {
   userId: string
   opening: boolean
+  presetPerson: string | undefined
   inbox: Inbox
   live: AddData | undefined
   again: Draft | undefined
@@ -155,7 +159,8 @@ function AddPage({
       {live?.alerts && <div className="mx-auto max-w-md px-screen pt-3">{live.alerts}</div>}
       <AddEntry
         // A fresh screen for each route and for each retry.
-        key={`${opening}:${again ? 'retry' : 'new'}`}
+        key={`${opening}:${again ? 'retry' : 'new'}:${presetPerson ?? ''}`}
+        presetPerson={presetPerson}
         setup={setup}
         people={people}
         opening={opening}

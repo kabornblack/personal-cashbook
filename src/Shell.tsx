@@ -7,7 +7,11 @@ import { readCache, writeCache } from './lib/device.ts'
 import { describeDraft, isNewPerson, type Queued } from './lib/entry.ts'
 import { formatMoney, type LedgerClient, LedgerError, REQUEST_MISMATCH } from './lib/ledger/index.ts'
 import { fetchPeople, fetchSetup, type Person, type Setup } from './lib/reports.ts'
+import { BusinessBook } from './screens/BusinessBook.tsx'
+import { EditEntry } from './screens/EditEntry.tsx'
+import { EntryPage } from './screens/EntryPage.tsx'
 import { Home } from './screens/Home.tsx'
+import { PersonPage } from './screens/Person.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { AddButton, SettingsIcon } from './ui/parts.tsx'
 import { mutationKey, peopleKey, useReadBetweenSaves, useRecordEntry } from './useRecordEntry.ts'
@@ -21,6 +25,20 @@ const connection = (changed: () => void) => {
     window.removeEventListener('online', changed)
     window.removeEventListener('offline', changed)
   }
+}
+
+type Page =
+  | { name: 'person' | 'entry' | 'edit'; id: string }
+  | { name: 'business'; year: number | undefined }
+
+/** The pages that list or correct entries, from the address's hash. */
+function pageFor(route: string): Page | undefined {
+  const path = route.split('?')[0]!
+  const id = /^#\/(person|entry|edit)\/([^/]+)$/.exec(path)
+  if (id) return { name: id[1] as 'person' | 'entry' | 'edit', id: decodeURIComponent(id[2]!) }
+  const business = /^#\/business(?:\/(\d{4}))?$/.exec(path)
+  if (business) return { name: 'business', year: business[1] ? Number(business[1]) : undefined }
+  return undefined
 }
 
 interface Failure {
@@ -146,7 +164,36 @@ export function Shell({ client, desk }: { client: LedgerClient; desk: Desk }) {
   if (route === '#/settings') return <Settings client={client} />
 
   // Front shows the Add screen.
-  if (route === '#/add' || route === '#/opening') return null
+  if (route.startsWith('#/add') || route === '#/opening') return null
+
+  // Pages that read the books once they have loaded.
+  const page = pageFor(route)
+  if (page) {
+    if (!setup.data || !people.data) {
+      return (
+        <p role="status" className="p-screen text-muted">
+          {error ? 'Could not load.' : 'Loading…'}
+        </p>
+      )
+    }
+    if (page.name === 'person') {
+      return (
+        <PersonPage
+          client={client}
+          person={people.data.find((p) => p.counterpartyId === page.id)}
+        />
+      )
+    }
+    if (page.name === 'business') {
+      return <BusinessBook client={client} setup={setup.data} year={page.year} />
+    }
+    if (page.name === 'entry') {
+      return <EntryPage client={client} setup={setup.data} id={page.id} route={route} />
+    }
+    return (
+      <EditEntry client={client} setup={setup.data} people={people.data} id={page.id} route={route} />
+    )
+  }
 
   return (
     <main className="mx-auto max-w-md px-screen pt-[max(env(safe-area-inset-top),0.5rem)] pb-28">

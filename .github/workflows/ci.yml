@@ -32,7 +32,16 @@ jobs:
       # tests use; inbucket is the mail catcher the sign-in code test reads.
       - run: supabase start -x studio,postgres-meta,realtime,imgproxy,edge-runtime,logflare,vector,supavisor
       - run: npm run env:local
-      - run: npm test -- --reporter=default --reporter=github-actions --reporter=json --outputFile.json=test-report.json
+      # The last reporter writes each failed test, in full, to test-failures/.
+      - run: npm test -- --reporter=default --reporter=github-actions --reporter=json --reporter=./scripts/failure-reporter.ts --outputFile.json=test-report.json
       # Also after a failure, to show what did pass.
       - if: ${{ !cancelled() && hashFiles('test-report.json') != '' }}
         run: node scripts/test-summary.ts test-report.json
+      # The same file a local failure leaves, so a failure in CI reads the same.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-failures
+          path: test-failures/
+          if-no-files-found: ignore
+          retention-days: 14

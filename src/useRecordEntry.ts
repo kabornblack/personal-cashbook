@@ -170,6 +170,9 @@ export function useRecordEntry(
       if (alive.current && cache.isMutating({ mutationKey }) === 1) {
         void cache.invalidateQueries({ queryKey: peopleKey })
         void cache.invalidateQueries({ queryKey: ['year'] })
+        // The statement and the business list change with every entry too.
+        void cache.invalidateQueries({ queryKey: ['statement'] })
+        void cache.invalidateQueries({ queryKey: ['business'] })
       }
     },
   })

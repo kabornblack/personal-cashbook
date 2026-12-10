@@ -107,6 +107,7 @@ export type Replacement =
   | ({ type: 'money_in' | 'money_out' } & Omit<MoneyInArgs, Own>)
   | ({ type: 'lend' | 'borrow' } & Omit<LendArgs, Own>)
   | ({ type: 'repayment' } & Omit<RepaymentArgs, Own>)
+  | ({ type: 'payment' } & Omit<PaymentArgs, Own>)
   | ({ type: 'opening_balance' } & Omit<OpeningBalanceArgs, Own>)
   | ({ type: 'write_off' } & Omit<WriteOffArgs, Own>)
 
@@ -310,7 +311,8 @@ export async function editEntry(
         amount_minor: replacement.amountMinor.toString(),
         currency: replacement.currency,
         entry_date: replacement.date,
-        description: replacement.description,
+        // A payment has none: the database words it from what it turns out to be.
+        description: 'description' in replacement ? replacement.description : null,
         note: replacement.note ?? null,
         source_doc_ref: replacement.sourceDocRef ?? null,
         counterparty_id: replacement.counterpartyId ?? null,

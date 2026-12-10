@@ -135,7 +135,11 @@ function PersonRow({ person }: { person: Person }) {
   const rows = person.balances.filter((b) => b.balanceMinor !== 0n)
   const quiet = rows.length === 0
   return (
-    <li className="flex min-h-16 items-center gap-3 py-2" data-testid={`person-${person.name}`}>
+    <li data-testid={`person-${person.name}`}>
+      <a
+        href={`#/person/${person.counterpartyId}`}
+        className="flex min-h-16 items-center gap-3 py-2"
+      >
       <Avatar name={person.name} quiet={quiet} />
       <div className="min-w-0 flex-1">
         <p className={`truncate font-medium ${quiet ? 'text-muted' : ''}`}>{person.name}</p>
@@ -165,6 +169,7 @@ function PersonRow({ person }: { person: Person }) {
           )
         })}
       </div>
+      </a>
     </li>
   )
 }
@@ -200,7 +205,8 @@ function BusinessYear({
 
   return (
     <section aria-label="Business year" className="mt-3 rounded-card bg-tint p-5">
-      <h2 className="font-display text-lg font-semibold text-deep">Business {year}</h2>
+      <a href="#/business" className="block" aria-label={`Open the business book, ${year}`}>
+      <h2 className="font-display text-lg font-semibold text-deep">Business {year} ›</h2>
       {!summary.data ? (
         <p role="status" className="text-sm text-muted">
           {summary.error ? 'Could not load the year.' : 'Loading…'}
@@ -236,6 +242,7 @@ function BusinessYear({
           </div>
         ))
       )}
+      </a>
     </section>
   )
 }

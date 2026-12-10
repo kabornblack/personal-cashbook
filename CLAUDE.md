@@ -601,6 +601,23 @@ AV. THE SERVER DECIDES THE KIND. For Someone entries the app sends intent only:
    is corrected on the next read. record_lend, record_borrow and record_repayment
    keep their own direction checks (AL) for callers that name a kind.
 
+## Slice 13 decisions
+
+AW. LISTS, AND FIXING A MISTAKE. A person's page (#/person/<id>) states the position
+   in a sentence and lists every entry that touched them, newest first, with the
+   running balance after each; the business book (#/business/<year>) lists a
+   year's entries with the year's totals. An entry's own page (#/entry/<id>) has
+   Edit and Delete. Descriptions are shown exactly as the server stored them; the
+   client never re-words one. A corrected entry is never hidden: the original
+   stays in the list marked "Cancelled by entry N" or "Changed: now entry N", and
+   its own page says it was changed or deleted. Edit is the Add screen filled in
+   from the entry and saves through editEntry; Delete goes through reverseEntry.
+   Both need a connection and wait for the answer (they are not queued like new
+   entries), and show the database's refusal as it is. In a locked period (N) a
+   deletion is dated today by the database, and an edit starts on the first open
+   day with a note naming the entry it corrects. Entries that the Add screen
+   cannot express (write-offs) can be deleted but not edited.
+
 ## Before any deploy
 Hosted has migrations through 0019 (applied 2026-12-10; scripts/schema-check.ts
 clean). A new migration reaches it with `npm run hosted:push`, which runs the schema

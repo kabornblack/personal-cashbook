@@ -110,7 +110,9 @@ src/Front.tsx          what paints first: the Add screen, from the device's cach
 src/design/            colour, radius and font tokens (the only place for colours)
 src/lib/entry.ts       the one shape-to-book mapping; drafts and optimistic figures
 src/App.tsx            loaded after the first paint: sign-in (SignIn.tsx) or the app (Shell.tsx)
-src/screens/           Add entry, Home, the picker and a Settings placeholder
+src/screens/           Add entry, Home, the picker, Settings, a person's statement,
+                       the business book, and an entry's page with Edit and Delete
+src/lib/history.ts     reads that list entries; statement.ts words and orders them
 scripts/               env writer, seed, hosted schema and service checks
 tests/                 API tests; tests/sql/ runs against Postgres directly.
                        retry.test.tsx and design.test.ts need no database

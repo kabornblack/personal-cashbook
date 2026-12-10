@@ -15,8 +15,16 @@ import {
   recordMoneyOut,
   recordOpeningBalance,
   recordRepayment,
+  type Replacement,
 } from './ledger/index.ts'
-import { type Book, fiscalYearOf, type Person, type YearSummary } from './reports.ts'
+import type { EntryDetail } from './history.ts'
+import {
+  type Book,
+  fiscalYearOf,
+  type Person,
+  type Setup,
+  type YearSummary,
+} from './reports.ts'
 
 export type Shape = 'in' | 'out' | 'lent' | 'borrow' | 'repaid'
 export type OpeningShape = 'owed_to_you' | 'owed_by_you'
@@ -302,6 +310,94 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
         counterpartyId: draft.person!.id,
         direction: draft.repayment!,
       })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Correcting an entry that was recorded. The Edit screen is the Add screen, filled
+// in from the entry; saving goes through editEntry, which reverses the original
+// and records the replacement in one transaction.
+// ---------------------------------------------------------------------------
+
+/**
+ * The Add screen's draft for an entry already recorded, or undefined when the
+ * screen cannot express it (a write-off, a transfer) and it can only be deleted.
+ */
+export function draftOf(detail: EntryDetail, setup: Setup): Draft | undefined {
+  const book = setup.books.find((b) => b.id === detail.bookId)
+  if (!book || detail.reversedBy || detail.reverses) return undefined
+  const common = {
+    requestId: '',
+    book,
+    amountMinor: detail.amountMinor,
+    currency: detail.currency,
+    date: detail.date,
+    note: detail.note ?? '',
+    accountId: setup.defaultAccounts[book.id],
+  }
+  const person = detail.person ?? undefined
+  switch (detail.kind) {
+    case 'money_in':
+    case 'money_out': {
+      const direction = detail.kind === 'money_in' ? 'income' : 'expense'
+      const category = setup.categories.find(
+        (c) => c.bookId === book.id && c.direction === direction && c.name === detail.category,
+      )
+      if (!category) return undefined
+      return { ...common, shape: detail.kind === 'money_in' ? 'in' : 'out', category }
+    }
+    case 'lend':
+      return { ...common, shape: 'lent', person, payment: 'to_them' }
+    case 'repayment_out':
+      return { ...common, shape: 'repaid', repayment: 'out', person, payment: 'to_them' }
+    case 'borrow':
+      return { ...common, shape: 'borrow', person, payment: 'from_them' }
+    case 'repayment_in':
+      return { ...common, shape: 'repaid', repayment: 'in', person, payment: 'from_them' }
+    case 'adjustment':
+      if (detail.systemKey !== 'opening_balance' || !person) return undefined
+      return {
+        ...common,
+        accountId: undefined,
+        shape: detail.effectMinor > 0n ? 'owed_to_you' : 'owed_by_you',
+        person,
+      }
+    default:
+      return undefined
+  }
+}
+
+/** What an edited draft replaces its entry with. */
+export function replacementOf(draft: Draft): Replacement {
+  const facts = {
+    amountMinor: draft.amountMinor,
+    currency: draft.currency,
+    date: draft.date,
+    note: draft.note.trim() || undefined,
+  }
+  if (draft.shape === 'owed_to_you' || draft.shape === 'owed_by_you') {
+    return {
+      ...facts,
+      type: 'opening_balance',
+      description: describeDraft(draft),
+      counterpartyId: draft.person!.id,
+      direction: draft.shape,
+    }
+  }
+  const paid = { ...facts, accountId: draft.accountId! }
+  if (draft.shape === 'in' || draft.shape === 'out') {
+    return {
+      ...paid,
+      type: draft.shape === 'in' ? 'money_in' : 'money_out',
+      description: describeDraft(draft),
+      categoryId: draft.category!.id,
+    }
+  }
+  return {
+    ...paid,
+    type: 'payment',
+    counterpartyId: draft.person!.id,
+    direction: draft.payment!,
   }
 }
 
