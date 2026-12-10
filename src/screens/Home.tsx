@@ -122,11 +122,7 @@ export function Home({
         ) : (
           <ul className="divide-y divide-line">
             {listed.map((person) => (
-              <PersonRow
-                key={person.counterpartyId}
-                person={person}
-                currency={setup.books.find((b) => b.id === person.bookId)?.baseCurrency ?? 'EUR'}
-              />
+              <PersonRow key={person.counterpartyId} person={person} />
             ))}
           </ul>
         )}
@@ -135,10 +131,9 @@ export function Home({
   )
 }
 
-function PersonRow({ person, currency }: { person: Person; currency: string }) {
-  const open = person.balances.filter((b) => b.balanceMinor !== 0n)
-  const quiet = open.length === 0
-  const rows = quiet ? [{ currency, balanceMinor: 0n }] : open
+function PersonRow({ person }: { person: Person }) {
+  const rows = person.balances.filter((b) => b.balanceMinor !== 0n)
+  const quiet = rows.length === 0
   return (
     <li className="flex min-h-16 items-center gap-3 py-2" data-testid={`person-${person.name}`}>
       <Avatar name={person.name} quiet={quiet} />
@@ -149,13 +144,14 @@ function PersonRow({ person, currency }: { person: Person; currency: string }) {
         </p>
       </div>
       <div className="text-right">
+        {/* A person with nothing owed says so once: "settled", or nothing at all
+            when the line under their name already says nothing is recorded. */}
+        {quiet && person.lastActivity && <p className="text-sm text-muted">settled</p>}
         {rows.map(({ currency, balanceMinor }) => {
           const [tone, words] =
             balanceMinor > 0n
               ? ['text-positive', 'owes you']
-              : balanceMinor < 0n
-                ? ['text-negative', 'you owe']
-                : ['text-muted', 'settled']
+              : ['text-negative', 'you owe']
           return (
             <p key={currency}>
               <Figure

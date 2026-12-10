@@ -479,12 +479,11 @@ AC. DESIGN TOKENS. src/design/tokens.ts is the only place a colour is written;
    ratio above. Every figure uses tabular lining numerals; Fraunces has none, so
    src/ui/Figure.tsx gives each digit an equal cell.
 
-AD. SHAPE TO BOOK. Only src/lib/entry.ts maps entry shapes to books: Lent, Borrow,
-   Repaid and earlier debts go to the personal book; In and Out to the FIE book.
+AD. SHAPE TO BOOK (replaced by AT). Superseded: see AT.
 
 AE. WHAT THE ADD SCREEN ASSUMES. Money moves through the book's default account.
-   Repaid goes the way the debt does and is refused when nothing is owed. The
-   description is generated; a typed note goes to `note`.
+   A repayment goes the way the debt does (see AT). The description is generated;
+   a typed note goes to `note`.
 
 AF. PEOPLE are added only through addPerson() in src/lib/ledger.
 
@@ -567,6 +566,29 @@ AR. SINGLE BRANCH. Commit directly to main; CI runs there. No feature branches, 
 AS. FOR ONBOARDING LATER, NOT NOW. A brand-new user with nothing cached meets a Save
    button reading "Loading..." and a disabled Who row. That is the real first-launch
    experience and needs better copy when onboarding is built. Do not build it yet.
+
+## Slice 11 decisions
+
+AT. THE USER CHOOSES THE SIDE; THE SHAPE FOLLOWS (replaces AD, and the five chips).
+   Add entry opens with a two-way switch, Someone | Business, remembered between
+   uses, then two choices: Someone: "I paid them" / "They paid me"; Business:
+   "I got paid" / "I spent". The side decides the book (Someone: personal;
+   Business: FIE); nothing else does. Only src/lib/entry.ts maps the four choices
+   to entry kinds (shapeFor): "I paid them" is a repayment while you owe that
+   person, else a loan; "They paid me" is a repayment while they owe you, else a
+   borrow. Each person has one account, so this only changes the label, never the
+   balance. The server still re-checks direction (AL). The screen says what will
+   happen ("Tom will owe you EUR 50", "This clears what you owe Tom", "Recorded as
+   business income for 2026"), never which book it goes in. Earlier debts keep
+   their own two chips.
+
+AU. EARLIER DEBTS CREATE THE PERSON WITH THE DEBT. On that screen a new person is
+   held on the screen and queued together with the opening balance when Save is
+   tapped (person first, then the entry, in the same outbox). Backing out leaves
+   no one behind. Save needs an amount. This is not a single database
+   transaction: if the server refuses the debt, the person added a moment earlier
+   stays. A person with nothing owed is shown once ("settled", or only "Nothing
+   recorded yet"), never with a zero figure as well.
 
 ## Before any deploy
 Hosted has migrations through 0018 (applied 2026-12-09; scripts/schema-check.ts

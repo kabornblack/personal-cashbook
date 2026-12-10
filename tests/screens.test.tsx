@@ -76,6 +76,12 @@ async function keys(person: Person, typed: string) {
 const shape = (person: Person, name: string) =>
   person.click(screen.getByRole('button', { name, pressed: false }))
 
+/** Switches between Someone and Business, if it is not already there. */
+async function side(person: Person, name: 'Someone' | 'Business') {
+  const button = screen.getByRole('button', { name })
+  if (button.getAttribute('aria-pressed') !== 'true') await person.click(button)
+}
+
 /** Picks from the Who sheet, adding the person if they are new. */
 async function who(person: Person, name: string) {
   await waitFor(() => expect(screen.getByTestId('second-row')).toHaveProperty('disabled', false))
@@ -135,10 +141,10 @@ describe('every shape, through the screen', () => {
       return (await written(user, count))[count - 1]!
     }
 
-    // Lent is already selected when the screen opens.
+    // "I paid them" is already selected when the screen opens.
     expect(
       await add(1, `Save — Tom owes you ${eur(50_000n)}`, async () => {
-        expect(screen.getByRole('button', { name: 'Lent', pressed: true })).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'I paid them', pressed: true })).toBeTruthy()
         await keys(person, '500')
         await who(person, 'Tom')
       }),
@@ -152,10 +158,10 @@ describe('every shape, through the screen', () => {
     // Repaid goes whichever way the debt does: here, towards you.
     expect(
       await add(2, `Save — Tom owes you ${eur(30_000n)}`, async () => {
-        await shape(person, 'Repaid')
+        await shape(person, 'They paid me')
         await keys(person, '200')
         await who(person, 'Tom')
-        expect(screen.getByText(/Tom is paying you back/)).toBeTruthy()
+        expect(screen.getByText(`This pays off ${eur(20_000n)} of what Tom owes you, leaving ${eur(30_000n)}`)).toBeTruthy()
       }),
     ).toMatchObject({
       kind: 'repayment_in',
@@ -165,7 +171,7 @@ describe('every shape, through the screen', () => {
 
     expect(
       await add(3, `Save — you owe Ann ${eur(1_250n)}`, async () => {
-        await shape(person, 'Borrow')
+        await shape(person, 'They paid me')
         await keys(person, '12.5')
         await who(person, 'Ann')
         await person.click(screen.getByRole('button', { name: 'Add a note' }))
@@ -181,10 +187,10 @@ describe('every shape, through the screen', () => {
     // The same chip, the other direction, because now you are the debtor.
     expect(
       await add(4, `Save — you owe Ann ${eur(250n)}`, async () => {
-        await shape(person, 'Repaid')
+        // Already selected: the side and choice used last are kept.
         await keys(person, '10')
         await who(person, 'Ann')
-        expect(screen.getByText(/You are paying Ann back/)).toBeTruthy()
+        expect(screen.getByText(`This pays off ${eur(1_000n)} of what you owe Ann, leaving ${eur(250n)}`)).toBeTruthy()
       }),
     ).toMatchObject({
       kind: 'repayment_out',
@@ -193,8 +199,11 @@ describe('every shape, through the screen', () => {
 
     expect(
       await add(5, `Save — ${eur(8_000n)} in, Sales`, async () => {
-        await shape(person, 'In')
-        expect(screen.getByText('Money coming in — goes to your business book')).toBeTruthy()
+        await side(person, 'Business')
+        expect(screen.getByRole('button', { name: 'I got paid', pressed: true })).toBeTruthy()
+        expect(
+          screen.getByText(`Recorded as business income for ${new Date().getFullYear()}`),
+        ).toBeTruthy()
         await keys(person, '80')
       }),
     ).toMatchObject({
@@ -206,7 +215,8 @@ describe('every shape, through the screen', () => {
 
     expect(
       await add(6, `Save — ${eur(2_005n)} out, Materials`, async () => {
-        await shape(person, 'Out')
+        await side(person, 'Business')
+        await shape(person, 'I spent')
         await keys(person, '20.05')
         await person.click(screen.getByTestId('second-row'))
         await person.click(screen.getByRole('button', { name: 'Materials' }))
@@ -228,23 +238,24 @@ describe('every shape, through the screen', () => {
 
     // The category used last is offered first.
     await go(person, 'Add entry')
-    await shape(person, 'Out')
+    // It also opens on the side used last.
+    expect(screen.getByRole('button', { name: 'Business', pressed: true })).toBeTruthy()
+    await shape(person, 'I spent')
     expect(screen.getByTestId('second-row').textContent).toContain('Materials')
   })
 
-  it('cannot save without an amount, a person, or a debt to repay', async () => {
+  it('cannot save without an amount or a person', async () => {
     const { user } = await newUser()
     const person = open(user)
     await go(person, 'Add entry')
     await waitFor(() => expect(saveButton().textContent).toBe('Enter an amount'))
     await keys(person, '5')
     expect(saveButton().textContent).toBe('Choose who')
-    await shape(person, 'Repaid')
-    await who(person, 'Tom')
-    expect(saveButton().textContent).toBe('Nothing is owed between you and Tom')
-    expect(screen.getByText('Record the loan first, or use Earlier debts')).toBeTruthy()
     expect(saveButton().disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
+    await who(person, 'Tom')
+    expect(saveButton().textContent).toBe(`Save — Tom owes you ${eur(500n)}`)
+    expect(screen.getByText(`Tom will owe you ${eur(500n)}`)).toBeTruthy()
     expect(await ledger(user)).toEqual([])
   })
 })
@@ -279,6 +290,29 @@ describe('earlier debts', () => {
     expect(screen.getByTestId('open-people').textContent).toBe(
       '2 people have an open balance, either way',
     )
+  })
+})
+
+describe('earlier debts need an amount', () => {
+  it('create no one until the debt is saved with them', async () => {
+    const { user } = await newUser()
+    const person = open(user)
+    await go(person, 'Record an earlier debt')
+    await who(person, 'Tom')
+    expect(saveButton().textContent).toBe('Enter an amount')
+    expect(saveButton().disabled).toBe(true)
+    await go(person, 'Cancel')
+    await screen.findByRole('link', { name: 'Add entry' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(must(await user.client.from('counterparties').select('name'))).toEqual([])
+
+    await go(person, 'Record an earlier debt')
+    await who(person, 'Tom')
+    await keys(person, '20')
+    await person.click(saveButton())
+    const [entry] = await written(user, 1)
+    expect(entry).toMatchObject({ kind: 'adjustment' })
+    expect(must(await user.client.from('counterparties').select('name')).map((p) => p.name)).toEqual(['Tom'])
   })
 })
 
@@ -391,7 +425,7 @@ describe('people on Home', () => {
     await person.click(saveButton())
     await written(user, 1)
     await go(person, 'Add entry')
-    await shape(person, 'Repaid')
+    await shape(person, 'They paid me')
     await keys(person, '5')
     await who(person, 'Tom')
     await waitFor(() => expect(saveButton().textContent).toBe('Save — you and Tom are square'))

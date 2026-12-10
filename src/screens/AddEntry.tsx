@@ -5,18 +5,26 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Amount, amountOf, EMPTY, type Key, press } from '../lib/amountPad.ts'
 import { dayLabel, isoDate } from '../lib/dates.ts'
 import {
-  ADD_SHAPES,
-  type AnyShape,
   balanceChange,
   balanceIn,
-  bookFor,
+  bookKindOf,
+  bookOfKind,
+  CHOICES,
+  type Choice,
+  choiceOf,
   type Draft,
-  landsIn,
+  effect,
   type NewPerson,
+  newcomer,
   OPENING_SHAPES,
+  type OpeningShape,
   repaymentDirection,
   SHAPES,
+  SIDES,
+  type Side,
+  shapeFor,
   standing,
+  yearOf,
 } from '../lib/entry.ts'
 import { currencyExponent, formatMoney } from '../lib/ledger/index.ts'
 import { type Person, recentFirst, type Setup } from '../lib/reports.ts'
@@ -26,6 +34,8 @@ import { Picker } from './Picker.tsx'
 
 const KEYS: Key[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back']
 const lastCategory = (direction: string) => `cashbook.lastCategory.${direction}`
+const LAST_SIDE = 'cashbook.lastSide'
+type Selection = Choice | OpeningShape
 const remembered = (key: string) => {
   try {
     return localStorage.getItem(key)
@@ -56,9 +66,12 @@ export function AddEntry({
   onSave: (draft: Draft) => void
   onAddPerson: (person: NewPerson) => void
 }) {
-  const [shape, setShape] = useState<AnyShape>(
-    initial?.shape ?? (opening ? 'owed_to_you' : 'lent'),
-  )
+  // Opens on the side used last, so the common case stays one tap.
+  const [selection, setSelection] = useState<Selection>(() => {
+    if (opening) return 'owed_to_you'
+    if (initial) return choiceOf(initial)
+    return SIDES[remembered(LAST_SIDE) === 'business' ? 'business' : 'someone'].choices[0]!
+  })
   const [amount, setAmount] = useState<Amount>(() =>
     initial ? amountOf(initial.amountMinor, currencyExponent(initial.currency)) : EMPTY,
   )
@@ -69,17 +82,25 @@ export function AddEntry({
   const [noteOpen, setNoteOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   const [recorded, setRecorded] = useState('')
+  // On the earlier-debts screen a new person is created together with the debt,
+  // not when their name is typed, so that backing out leaves no one behind.
+  const [fresh, setFresh] = useState<NewPerson>()
   // A double tap must not record the entry twice.
   const done = useRef(false)
 
-  const info = SHAPES[shape]
-  const book = setup && bookFor(setup.books, shape)
+  // The side decides the book; the book decides who can be chosen; the person's
+  // balance decides what the entry is called.
+  const book = setup && bookOfKind(setup.books, bookKindOf(selection))
   const currency = book?.baseCurrency ?? 'EUR'
   const exponent = currencyExponent(currency)
 
   const choosable = (people ?? []).filter((p) => p.bookId === book?.id)
-  const person = choosable.find((p) => p.counterpartyId === personId)
+  const person =
+    choosable.find((p) => p.counterpartyId === personId) ??
+    (fresh && fresh.requestId === personId ? newcomer(fresh) : undefined)
   const balance = balanceIn(person, currency)
+  const shape = opening ? (selection as OpeningShape) : shapeFor(selection as Choice, balance)
+  const info = SHAPES[shape]
 
   // One tap for whoever was dealt with lately. Someone chosen from the full list
   // takes the first place, so the choice is always in view.
@@ -109,6 +130,7 @@ export function AddEntry({
     categories.find((c) => c.id === remembered(lastCategory(direction))) ??
     categories[0]
 
+  // 'repaid' is only chosen while something is owed, so this is always set for it.
   const repayment = shape === 'repaid' ? (repaymentDirection(balance) ?? undefined) : undefined
 
   /** What is still missing, in the words the save button shows. */
@@ -118,7 +140,6 @@ export function AddEntry({
     if (amount.minor === 0n) return 'Enter an amount'
     if (info.needs === 'category') return category ? '' : 'No category to use'
     if (!person) return 'Choose who'
-    if (shape === 'repaid' && !repayment) return `Nothing is owed between you and ${person.name}`
     return ''
   }
   const missing = missingWhat()
@@ -159,6 +180,9 @@ export function AddEntry({
       }
     }
     if (opening) {
+      // The person goes first, then the debt, in the same breath.
+      if (fresh && fresh.requestId === personId) onAddPerson(fresh)
+      setFresh(undefined)
       // Stay here: people usually have more than one earlier debt.
       setRecorded(`Recorded: ${consequence}. Add another, or tap Done.`)
       setAmount(EMPTY)
@@ -171,10 +195,19 @@ export function AddEntry({
     onSave(draft)
   }
 
-  function choose(next: AnyShape) {
-    const nextCurrency = (setup && bookFor(setup.books, next))?.baseCurrency ?? currency
-    if (currencyExponent(nextCurrency) !== exponent) setAmount(EMPTY)
-    setShape(next)
+  function choose(next: Selection) {
+    const nextBook = setup && bookOfKind(setup.books, bookKindOf(next))
+    if (currencyExponent(nextBook?.baseCurrency ?? currency) !== exponent) setAmount(EMPTY)
+    setSelection(next)
+  }
+
+  function chooseSide(next: Side) {
+    try {
+      localStorage.setItem(LAST_SIDE, next)
+    } catch {
+      // Only a convenience.
+    }
+    choose(SIDES[next].choices[0]!)
   }
 
   const type = useCallback((key: Key) => setAmount((a) => press(a, key, exponent)), [exponent])
@@ -196,18 +229,23 @@ export function AddEntry({
   // No waiting: they are queued like an entry, ahead of any that names them.
   function create(name: string) {
     const id = crypto.randomUUID()
-    onAddPerson({ kind: 'person', requestId: id, bookId: book!.id, name })
+    const added: NewPerson = { kind: 'person', requestId: id, bookId: book!.id, name }
+    if (opening) setFresh(added)
+    else onAddPerson(added)
     setPersonId(id)
     setPicking(false)
   }
 
-  // One line at phone width, so that Save stays in view.
-  const where =
-    shape === 'repaid' && person && !repayment
-      ? 'Record the loan first, or use Earlier debts'
-      : shape === 'repaid' && person
-        ? `${repayment === 'in' ? `${person.name} is paying you back` : `You are paying ${person.name} back`} — goes to your personal book`
-        : landsIn(shape)
+  // One line at phone width, so that Save stays in view: what saving will do.
+  const where = effect({
+    shape,
+    name: person?.name,
+    balanceMinor: balance,
+    amountMinor: amount.minor,
+    repayment,
+    currency,
+    year: yearOf(date, book?.fiscalYearStartMonth ?? 1),
+  })
 
   const long = money.length
   const size = long > 13 ? 'text-3xl' : long > 10 ? 'text-4xl' : 'text-5xl'
@@ -235,18 +273,41 @@ export function AddEntry({
         </button>
       </header>
 
+      {!opening && (
+        <div role="group" aria-label="Who the money is with" className="flex rounded-full bg-tint p-1">
+          {(Object.keys(SIDES) as Side[]).map((id) => {
+            const on = CHOICES[selection as Choice].side === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => !on && chooseSide(id)}
+                className={`min-h-11 flex-1 rounded-full text-sm font-semibold ${
+                  on ? 'bg-primary text-surface' : 'text-deep'
+                }`}
+              >
+                {SIDES[id].label}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div role="group" aria-label="Kind of entry" className="flex gap-1.5">
-        {(opening ? OPENING_SHAPES : ADD_SHAPES).map((id) => (
+        {(opening
+          ? OPENING_SHAPES
+          : SIDES[CHOICES[selection as Choice].side].choices
+        ).map((id) => (
           <button
             key={id}
             type="button"
-            aria-pressed={shape === id}
+            aria-pressed={selection === id}
             onClick={() => choose(id)}
             className={`min-h-11 flex-1 rounded-control border text-sm font-medium ${
-              shape === id ? 'border-primary bg-primary text-surface' : 'border-line bg-surface'
+              selection === id ? 'border-primary bg-primary text-surface' : 'border-line bg-surface'
             }`}
           >
-            {SHAPES[id].label}
+            {opening ? SHAPES[id as OpeningShape].label : CHOICES[id as Choice].label}
           </button>
         ))}
       </div>

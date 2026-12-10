@@ -254,7 +254,8 @@ describe('figures while a save is on its way', () => {
     await screen.findByText(/In €0|In 0/)
     state.writes = ['down']
     await person.click(screen.getByRole('link', { name: 'Add entry' }))
-    await person.click(screen.getByRole('button', { name: 'In' }))
+    await person.click(screen.getByRole('button', { name: 'Business' }))
+    await person.click(screen.getByRole('button', { name: 'I got paid' }))
     const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
     await person.click(pad.getByRole('button', { name: '8' }))
     await person.click(saveButton())
@@ -311,13 +312,15 @@ describe('opening the app again', () => {
   }, 20_000)
 })
 
-describe('Repaid with nothing owed', () => {
-  it('says what to do instead', async () => {
+describe('"They paid me" when nothing is owed', () => {
+  it('is a borrow, and says so in words', async () => {
     const { client } = server()
     const { person } = await openAdd(client)
-    await person.click(screen.getByRole('button', { name: 'Repaid' }))
+    await person.click(screen.getByRole('button', { name: 'They paid me' }))
     await person.click(chips().getByRole('button', { name: 'Bo' }))
-    expect(screen.getByText('Record the loan first, or use Earlier debts')).toBeTruthy()
+    const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
+    await person.click(pad.getByRole('button', { name: '5' }))
+    expect(screen.getByText(`You will owe Bo ${eur(500n)}`)).toBeTruthy()
   })
 })
 

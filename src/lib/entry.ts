@@ -1,8 +1,8 @@
 /**
  * What the Add screen records, in plain facts. This file holds the ONE mapping
- * from entry shape to book, picks the ledger function, and works out what an
- * entry will do to the figures on screen. It never builds postings: the database
- * does that.
+ * from what the user chose to entry shape and book, picks the ledger function, and
+ * works out what an entry will do to the figures on screen. It never builds
+ * postings: the database does that.
  */
 import {
   formatMoney,
@@ -26,29 +26,85 @@ interface ShapeInfo {
   book: 'personal' | 'fie'
   /** What the second row asks for. */
   needs: 'person' | 'category'
-  doing: string
 }
 
 export const SHAPES: Record<AnyShape, ShapeInfo> = {
-  in: { label: 'In', book: 'fie', needs: 'category', doing: 'Money coming in' },
-  out: { label: 'Out', book: 'fie', needs: 'category', doing: 'Money going out' },
-  lent: { label: 'Lent', book: 'personal', needs: 'person', doing: 'Lending to someone' },
-  borrow: { label: 'Borrow', book: 'personal', needs: 'person', doing: 'Borrowing from someone' },
-  repaid: { label: 'Repaid', book: 'personal', needs: 'person', doing: 'Paying a debt back' },
-  owed_to_you: { label: 'They owe me', book: 'personal', needs: 'person', doing: 'An earlier debt, no money moves' },
-  owed_by_you: { label: 'I owe them', book: 'personal', needs: 'person', doing: 'An earlier debt, no money moves' },
+  in: { label: 'In', book: 'fie', needs: 'category' },
+  out: { label: 'Out', book: 'fie', needs: 'category' },
+  lent: { label: 'Lent', book: 'personal', needs: 'person' },
+  borrow: { label: 'Borrow', book: 'personal', needs: 'person' },
+  repaid: { label: 'Repaid', book: 'personal', needs: 'person' },
+  owed_to_you: { label: 'They owe me', book: 'personal', needs: 'person' },
+  owed_by_you: { label: 'I owe them', book: 'personal', needs: 'person' },
 }
 
-export const ADD_SHAPES: readonly Shape[] = ['in', 'out', 'lent', 'borrow', 'repaid']
 export const OPENING_SHAPES: readonly OpeningShape[] = ['owed_to_you', 'owed_by_you']
 
-const BOOK_NAMES = { personal: 'personal book', fie: 'business book' } as const
+// ---------------------------------------------------------------------------
+// What the user chooses: who the money is with, then which way it went. The
+// accounting kind (lent, borrow, repaid) is worked out here, never by the user.
+// ---------------------------------------------------------------------------
 
-export const landsIn = (shape: AnyShape) =>
-  `${SHAPES[shape].doing} — goes to your ${BOOK_NAMES[SHAPES[shape].book]}`
+export type Side = 'someone' | 'business'
+export type Choice = 'paid_them' | 'paid_me' | 'got_paid' | 'spent'
+
+export const SIDES: Record<Side, { label: string; choices: readonly Choice[] }> = {
+  someone: { label: 'Someone', choices: ['paid_them', 'paid_me'] },
+  business: { label: 'Business', choices: ['got_paid', 'spent'] },
+}
+
+export const CHOICES: Record<Choice, { label: string; side: Side }> = {
+  paid_them: { label: 'I paid them', side: 'someone' },
+  paid_me: { label: 'They paid me', side: 'someone' },
+  got_paid: { label: 'I got paid', side: 'business' },
+  spent: { label: 'I spent', side: 'business' },
+}
+
+/** The user's side decides the book; nothing else does. Earlier debts are personal. */
+export const bookKindOf = (selection: Choice | OpeningShape): 'personal' | 'fie' =>
+  selection in CHOICES && CHOICES[selection as Choice].side === 'business' ? 'fie' : 'personal'
+
+/**
+ * Each person has one account, so lending 50 and repaying 50 of a debt change the
+ * balance the same way. Which one it is called follows from the balance:
+ * paying someone you owe is a repayment, otherwise a loan; being paid by someone
+ * who owes you is a repayment, otherwise a borrow.
+ */
+export function shapeFor(choice: Choice, balanceMinor: bigint): Shape {
+  switch (choice) {
+    case 'got_paid':
+      return 'in'
+    case 'spent':
+      return 'out'
+    case 'paid_them':
+      return balanceMinor < 0n ? 'repaid' : 'lent'
+    case 'paid_me':
+      return balanceMinor > 0n ? 'repaid' : 'borrow'
+  }
+}
+
+/** The choice that produced a draft, so a failed one can be shown again. */
+export function choiceOf(draft: Pick<Draft, 'shape' | 'repayment'>): Choice {
+  switch (draft.shape) {
+    case 'in':
+      return 'got_paid'
+    case 'out':
+      return 'spent'
+    case 'lent':
+      return 'paid_them'
+    case 'borrow':
+      return 'paid_me'
+    default:
+      return draft.repayment === 'out' ? 'paid_them' : 'paid_me'
+  }
+}
+
+export function bookOfKind(books: Book[], kind: 'personal' | 'fie'): Book | undefined {
+  return books.find((b) => b.kind === kind)
+}
 
 export function bookFor(books: Book[], shape: AnyShape): Book | undefined {
-  return books.find((b) => b.kind === SHAPES[shape].book)
+  return bookOfKind(books, SHAPES[shape].book)
 }
 
 /** An entry ready to record. */
@@ -116,6 +172,41 @@ export function standing(name: string, balanceMinor: bigint, currency: string): 
   if (balanceMinor > 0n) return `${name} owes you ${formatMoney(balanceMinor, currency)}`
   if (balanceMinor < 0n) return `you owe ${name} ${formatMoney(-balanceMinor, currency)}`
   return `you and ${name} are square`
+}
+
+/**
+ * What saving will do, in plain words, for the line under the amount. It says
+ * what happens, not where it is filed.
+ */
+export function effect(args: {
+  shape: AnyShape
+  name?: string
+  /** What the person owes you now (negative: you owe them). */
+  balanceMinor: bigint
+  amountMinor: bigint
+  repayment?: 'in' | 'out'
+  currency: string
+  /** The fiscal year of a business entry. */
+  year: number
+}): string {
+  const { shape, name = '', balanceMinor, amountMinor, repayment, currency, year } = args
+  if (shape === 'in') return `Recorded as business income for ${year}`
+  if (shape === 'out') return `Recorded as a business expense for ${year}`
+  if (amountMinor === 0n) return standing(name, balanceMinor, currency)
+  const after = balanceMinor + balanceChange({ shape, amountMinor, repayment })
+  const money = (m: bigint) => formatMoney(m < 0n ? -m : m, currency)
+  if (shape === 'repaid') {
+    const owedToYou = repayment === 'in'
+    const debt = owedToYou ? `what ${name} owes you` : `what you owe ${name}`
+    const remaining = owedToYou ? after : -after
+    if (remaining > 0n) return `This pays off ${money(amountMinor)} of ${debt}, leaving ${money(remaining)}`
+    if (remaining === 0n) return `This clears ${debt}`
+    const reverse = owedToYou ? `you will owe ${name}` : `${name} will owe you`
+    return `This clears ${debt}, and ${reverse} ${money(remaining)}`
+  }
+  if (after > 0n) return `${name} will owe you ${money(after)}`
+  if (after < 0n) return `You will owe ${name} ${money(after)}`
+  return `You and ${name} will be square`
 }
 
 export const balanceIn = (person: Person | undefined, currency: string): bigint =>
