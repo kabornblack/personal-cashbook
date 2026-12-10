@@ -8,7 +8,7 @@ import { type EntryDetail, fetchEntryDetail } from '../lib/history.ts'
 import { editEntry, type LedgerClient } from '../lib/ledger/index.ts'
 import type { Person, Setup } from '../lib/reports.ts'
 import { AddEntry } from './AddEntry.tsx'
-import { backTo, entryKey } from './EntryPage.tsx'
+import { afterCorrection, backTo, entryKey } from './EntryPage.tsx'
 import { Page } from './Person.tsx'
 
 /** The day after `iso`. */
@@ -65,7 +65,7 @@ export function EditEntry({
         setError(undefined)
         try {
           await editEntry(client, id, replacementOf(changed), { requestId: changed.requestId })
-          await cache.invalidateQueries()
+          await afterCorrection(cache)
           window.location.hash = back
         } catch (e) {
           setError(e instanceof Error ? e.message : 'Could not save the change.')

@@ -2,7 +2,7 @@
 // Edit and Delete go through editEntry and reverseEntry; nothing here builds a
 // posting. A corrected entry is never hidden: the page says it was changed or
 // deleted, and links to what replaced it.
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { dayLabel } from '../lib/dates.ts'
 import { draftOf } from '../lib/entry.ts'
@@ -12,6 +12,16 @@ import type { Setup } from '../lib/reports.ts'
 import { Page } from './Person.tsx'
 
 export const entryKey = (id: string) => ['entry', id] as const
+
+/**
+ * After a correction the lists and the entry itself are thrown away, not merely
+ * marked old: a list shown from before the correction would, for a moment, say the
+ * mistake had never been fixed. The figures are read again at once.
+ */
+export async function afterCorrection(cache: QueryClient) {
+  for (const key of ['statement', 'business', 'entry']) cache.removeQueries({ queryKey: [key] })
+  await cache.invalidateQueries()
+}
 
 /** Only a hash, so a link in the address can never point off the app. */
 export const backTo = (route: string): string => {
@@ -123,7 +133,7 @@ export function EntryPage({
     setError(undefined)
     try {
       await reverseEntry(client, id, { requestId: requestId.current })
-      await cache.invalidateQueries()
+      await afterCorrection(cache)
       window.location.hash = back
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not delete it.')
