@@ -147,8 +147,8 @@ tests/                 API tests; tests/sql/ runs against Postgres directly.
 ## Deploying (hosted Supabase and Vercel)
 
 The hosted project is **personal cashbook** (ref `nqxpijlaxrqpkxkklmht`,
-`eu-west-1`). Migrations through 0018 are applied (0017 and 0018 on
-2026-12-09, and `schema-check` then reported 424 facts compared, 0 missing, 0 extra,
+`eu-west-1`). Migrations through 0019 are applied (0019 on 2026-12-10; 0017 and 0018 on
+2026-12-09; after 0019 `schema-check` reported 429 facts compared, 0 missing, 0 extra,
 0 forbidden). **The web app is deployed (2026-12-09)** to Vercel project `cashbook` (personal account) at https://cashbook-blue-sigma.vercel.app. The GitHub repo is connected, so a push to main redeploys; the two `VITE_` variables are set for Production only.
 
 ### The order, in one pass

@@ -602,7 +602,7 @@ AV. THE SERVER DECIDES THE KIND. For Someone entries the app sends intent only:
    keep their own direction checks (AL) for callers that name a kind.
 
 ## Before any deploy
-Hosted has migrations through 0018 (applied 2026-12-09; scripts/schema-check.ts
+Hosted has migrations through 0019 (applied 2026-12-10; scripts/schema-check.ts
 clean). A new migration reaches it with `npm run hosted:push`, which runs the schema
 check afterwards. The order of the rest of the pass is in the README, "The order,
 in one pass".
