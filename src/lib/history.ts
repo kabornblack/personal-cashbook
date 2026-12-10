@@ -184,3 +184,120 @@ export async function fetchEntryDetail(
     original: original ? { id: original.id, number: original.entry_number } : null,
   }
 }
+
+/** One numbered entry of the cash book, as the exports carry it. Nothing is left out. */
+export interface ExportRow {
+  number: number
+  date: string
+  sourceDocRef: string
+  /** As the server wrote it. */
+  description: string
+  /** In plain words: "Money in", "Lent", "Opening balance". */
+  kind: string
+  /** The person, if the entry is with one. */
+  person: string
+  debitAccount: string
+  creditAccount: string
+  /** The size of the entry, always positive. */
+  amountMinor: bigint
+  currency: string
+  /** What it did to the year's net: money in positive, money out negative, else 0. */
+  netEffectMinor: bigint
+  note: string
+  /** Whether it was cancelled, cancels another, or replaces one. */
+  status: string
+  recordedAt: string
+}
+
+const KIND_WORDS: Record<string, string> = {
+  money_in: 'Money in',
+  money_out: 'Money out',
+  lend: 'Lent',
+  borrow: 'Borrowed',
+  repayment_in: 'Paid back to you',
+  repayment_out: 'You paid back',
+  transfer: 'Moved between accounts',
+}
+
+/**
+ * Every entry of a business book dated in a fiscal year, in the order recorded:
+ * opening balances, write-offs, cancelled entries and the entries that cancel them
+ * included. The net-effect column adds up to the year's net.
+ */
+export async function fetchYearExport(
+  client: LedgerClient,
+  book: Book,
+  year: number,
+): Promise<ExportRow[]> {
+  const { from, to } = yearBounds(year, book.fiscalYearStartMonth)
+  const { data, error } = await client
+    .from('entries')
+    .select(
+      `${ENTRY_COLUMNS}, counterparties(name),
+       postings(amount_minor::text, currency, accounts(kind, name, system_key))`,
+    )
+    .eq('book_id', book.id)
+    .gte('entry_date', from)
+    .lt('entry_date', to)
+    .order('entry_number')
+  if (error) throw error
+
+  // An entry may be cancelled by one dated outside the year (after a lock, today).
+  const inYear = new Set(data.map((e) => e.id))
+  const outside = [
+    ...new Set(data.flatMap((e) => [e.reverses, e.reversed_by, e.replaces])),
+  ].filter((id): id is string => id !== null && !inYear.has(id))
+  const others = outside.length
+    ? await client.from('entries').select('id, entry_number, entry_date').in('id', outside)
+    : { data: [], error: null }
+  if (others.error) throw others.error
+  const name = (id: string) => {
+    const known = data.find((e) => e.id === id)
+    if (known) return `entry ${known.entry_number}`
+    const far = others.data?.find((e) => e.id === id)
+    return far ? `entry ${far.entry_number} (dated ${far.entry_date})` : 'an entry'
+  }
+
+  return data.map((e) => {
+    const debits = e.postings.filter((p) => !p.amount_minor!.startsWith('-'))
+    const credits = e.postings.filter((p) => p.amount_minor!.startsWith('-'))
+    const counted = e.postings.filter(
+      (p) => p.accounts?.kind === 'income' || p.accounts?.kind === 'expense',
+    )
+    const systemKey = e.postings.find((p) => p.accounts?.system_key)?.accounts?.system_key
+    const kind =
+      e.kind === 'adjustment'
+        ? systemKey === 'opening_balance'
+          ? 'Opening balance'
+          : systemKey === 'write_off'
+            ? 'Written off'
+            : 'Adjustment'
+        : (KIND_WORDS[e.kind] ?? e.kind)
+    const statuses: string[] = []
+    if (e.reversed_by) {
+      statuses.push(
+        data.some((o) => o.replaces === e.id)
+          ? `Changed; cancelled by ${name(e.reversed_by)}`
+          : `Cancelled by ${name(e.reversed_by)}`,
+      )
+    }
+    if (e.reverses) statuses.push(`Cancels ${name(e.reverses)}`)
+    if (e.replaces) statuses.push(`Replaces ${name(e.replaces)}`)
+    return {
+      number: e.entry_number,
+      date: e.entry_date,
+      sourceDocRef: e.source_doc_ref ?? '',
+      description: e.description,
+      kind,
+      person: e.counterparties?.name ?? '',
+      debitAccount: debits.map((p) => p.accounts?.name ?? '').join(' + '),
+      creditAccount: credits.map((p) => p.accounts?.name ?? '').join(' + '),
+      amountMinor: debits.reduce((sum, p) => sum + BigInt(p.amount_minor!), 0n),
+      currency: e.postings[0]?.currency ?? book.baseCurrency,
+      netEffectMinor: -counted.reduce((sum, p) => sum + BigInt(p.amount_minor!), 0n),
+      note: e.note ?? '',
+      status: statuses.join('; '),
+      recordedAt: e.created_at,
+    }
+  })
+}

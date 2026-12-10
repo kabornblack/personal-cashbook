@@ -12,6 +12,7 @@ import { EditEntry } from './screens/EditEntry.tsx'
 import { EntryPage } from './screens/EntryPage.tsx'
 import { Home } from './screens/Home.tsx'
 import { PersonPage } from './screens/Person.tsx'
+import { YearPage } from './screens/Year.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { AddButton, SettingsIcon } from './ui/parts.tsx'
 import { mutationKey, peopleKey, useReadBetweenSaves, useRecordEntry } from './useRecordEntry.ts'
@@ -28,16 +29,24 @@ const connection = (changed: () => void) => {
 }
 
 type Page =
-  | { name: 'person' | 'entry' | 'edit'; id: string }
+  | { name: 'person'; id: string }
+  | { name: 'entry'; id: string }
+  | { name: 'edit'; id: string }
   | { name: 'business'; year: number | undefined }
+  | { name: 'year'; year: number | undefined }
 
 /** The pages that list or correct entries, from the address's hash. */
 function pageFor(route: string): Page | undefined {
   const path = route.split('?')[0]!
   const id = /^#\/(person|entry|edit)\/([^/]+)$/.exec(path)
-  if (id) return { name: id[1] as 'person' | 'entry' | 'edit', id: decodeURIComponent(id[2]!) }
-  const business = /^#\/business(?:\/(\d{4}))?$/.exec(path)
-  if (business) return { name: 'business', year: business[1] ? Number(business[1]) : undefined }
+  if (id) return { name: id[1] as 'person' | 'entry' | 'edit', id: decodeURIComponent(id[2]!) } as Page
+  const business = /^#\/(business|year)(?:\/(\d{4}))?$/.exec(path)
+  if (business) {
+    return {
+      name: business[1] as 'business' | 'year',
+      year: business[2] ? Number(business[2]) : undefined,
+    } as Page
+  }
   return undefined
 }
 
@@ -186,6 +195,9 @@ export function Shell({ client, desk }: { client: LedgerClient; desk: Desk }) {
     }
     if (page.name === 'business') {
       return <BusinessBook client={client} setup={setup.data} year={page.year} />
+    }
+    if (page.name === 'year') {
+      return <YearPage client={client} setup={setup.data} year={page.year} />
     }
     if (page.name === 'entry') {
       return <EntryPage client={client} setup={setup.data} id={page.id} route={route} />

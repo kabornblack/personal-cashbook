@@ -116,3 +116,11 @@ export function yearBounds(year: number, startMonth: number): { from: string; to
   const pad = (n: number) => String(n).padStart(2, '0')
   return { from: `${year}-${pad(startMonth)}-01`, to: `${year + 1}-${pad(startMonth)}-01` }
 }
+
+/** The last day of a fiscal year, as 'YYYY-MM-DD'. */
+export function yearEnd(year: number, startMonth: number): string {
+  const { to } = yearBounds(year, startMonth)
+  const [y, m, d] = to.split('-').map(Number)
+  const last = new Date(Date.UTC(y!, m! - 1, d! - 1))
+  return last.toISOString().slice(0, 10)
+}

@@ -157,16 +157,36 @@ function localToday(): string {
  */
 export async function addPerson(
   client: LedgerClient,
-  args: { id: string; bookId: string; name: string },
+  args: { id: string; bookId: string; name: string; phone?: string },
 ): Promise<string> {
   const { error } = await client
     .from('counterparties')
     .upsert(
-      { id: args.id, book_id: args.bookId, name: args.name.trim() },
+      { id: args.id, book_id: args.bookId, name: args.name.trim(), phone: args.phone ?? null },
       { onConflict: 'id', ignoreDuplicates: true },
     )
   if (error) throw new LedgerError(error.message, error.code)
   return args.id
+}
+
+/**
+ * Changes a person's name or phone number (null removes the number). Only what is
+ * given changes. Their ledger is untouched.
+ */
+export async function updatePerson(
+  client: LedgerClient,
+  args: { id: string; name?: string; phone?: string | null },
+): Promise<void> {
+  const changes: { name?: string; phone?: string | null } = {}
+  if (args.name !== undefined) changes.name = args.name.trim()
+  if (args.phone !== undefined) changes.phone = args.phone
+  const { data, error } = await client
+    .from('counterparties')
+    .update(changes)
+    .eq('id', args.id)
+    .select('id')
+  if (error) throw new LedgerError(error.message, error.code)
+  if (data.length === 0) throw new LedgerError('That person was not found')
 }
 
 /** Each function resolves to the new entry's id. */

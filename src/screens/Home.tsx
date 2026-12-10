@@ -205,8 +205,15 @@ function BusinessYear({
 
   return (
     <section aria-label="Business year" className="mt-3 rounded-card bg-tint p-5">
-      <a href="#/business" className="block" aria-label={`Open the business book, ${year}`}>
-      <h2 className="font-display text-lg font-semibold text-deep">Business {year} ›</h2>
+      <a
+        href={`#/year/${year}`}
+        className="flex min-h-11 items-center justify-between font-display text-lg font-semibold text-deep"
+        aria-label={`Open the year ${year}: closing figures, export and lock`}
+      >
+        <h2>Business {year}</h2>
+        <span aria-hidden="true">Year ›</span>
+      </a>
+      <a href="#/business" className="block" aria-label="Open the business book">
       {!summary.data ? (
         <p role="status" className="text-sm text-muted">
           {summary.error ? 'Could not load the year.' : 'Loading…'}

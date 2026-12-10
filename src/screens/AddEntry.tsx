@@ -202,6 +202,7 @@ export function AddEntry({
       payment:
         selection === 'paid_them' ? 'to_them' : selection === 'paid_me' ? 'from_them' : undefined,
       createsPerson: opening && !!fresh && fresh.requestId === personId,
+      personPhone: opening && fresh?.requestId === personId ? fresh?.phone : undefined,
     }
     if (draft.category) {
       try {
@@ -257,9 +258,9 @@ export function AddEntry({
   const closePicker = useCallback(() => setPicking(false), [])
 
   // No waiting: they are queued like an entry, ahead of any that names them.
-  function create(name: string) {
+  function create(name: string, phone?: string) {
     const id = crypto.randomUUID()
-    const added: NewPerson = { kind: 'person', requestId: id, bookId: book!.id, name }
+    const added: NewPerson = { kind: 'person', requestId: id, bookId: book!.id, name, phone }
     if (opening) setFresh(added)
     else onAddPerson(added)
     setPersonId(id)

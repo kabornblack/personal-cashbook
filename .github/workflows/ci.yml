@@ -45,3 +45,33 @@ jobs:
           path: test-failures/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Production is deployed from here, and only after every test has passed. Vercel's
+  # own deploy-on-push is off (vercel.json), so nothing reaches production any other
+  # way. The ids below name the project; they are not secrets. The token is.
+  deploy:
+    needs: test
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One deploy at a time, in the order pushed.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      VERCEL_ORG_ID: team_k8e6sN7vV4kYBU4M7kPDIY6g
+      VERCEL_PROJECT_ID: prj_CKbYTzCwOzCvwRcDSLsuE3ifQZqF
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - if: ${{ env.VERCEL_TOKEN == '' }}
+        run: |
+          echo "::warning title=Not deployed::The tests passed, but the VERCEL_TOKEN secret is not set, so nothing was deployed. Add it under Settings, Secrets and variables, Actions, then re-run this job."
+          echo "Not deployed: VERCEL_TOKEN is not set." >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ env.VERCEL_TOKEN != '' }}
+        uses: actions/checkout@v7
+      - if: ${{ env.VERCEL_TOKEN != '' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: ${{ env.VERCEL_TOKEN != '' }}
+        run: npx --yes vercel@53.0.1 deploy --prod --yes --token "$VERCEL_TOKEN"

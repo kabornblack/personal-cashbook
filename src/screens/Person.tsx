@@ -1,7 +1,9 @@
 // A person's page: where things stand in words, two actions, and the statement.
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type FormEvent, useState } from 'react'
 import { fetchStatement } from '../lib/history.ts'
-import type { LedgerClient } from '../lib/ledger/index.ts'
+import { type LedgerClient, updatePerson } from '../lib/ledger/index.ts'
+import { cleanPhone } from '../lib/phone.ts'
 import type { Person as PersonRecord } from '../lib/reports.ts'
 import {
   position,
@@ -23,6 +25,7 @@ export function PersonPage({
   person: PersonRecord | undefined
 }) {
   const between = useReadBetweenSaves()
+  const [editing, setEditing] = useState(false)
   const statement = useQuery({
     queryKey: statementKey(person?.counterpartyId ?? ''),
     queryFn: () => fetchStatement(client, person!.counterpartyId),
@@ -46,7 +49,27 @@ export function PersonPage({
     : undefined
 
   return (
-    <Page title={person.name}>
+    <Page
+      title={person.name}
+      right={
+        <button
+          type="button"
+          className="min-h-11 font-medium text-primary"
+          aria-expanded={editing}
+          onClick={() => setEditing(!editing)}
+        >
+          {editing ? 'Close' : 'Edit'}
+        </button>
+      }
+    >
+      {editing && (
+        <PersonForm
+          client={client}
+          person={person}
+          phone={statement.data?.phone ?? ''}
+          onDone={() => setEditing(false)}
+        />
+      )}
       <section
         aria-label="Where things stand"
         className="rounded-card border border-line bg-surface p-5"
@@ -112,6 +135,78 @@ export function PersonPage({
         )}
       </section>
     </Page>
+  )
+}
+
+/** Name and phone number: both can be changed, and the number can be left out. */
+function PersonForm({
+  client,
+  person,
+  phone,
+  onDone,
+}: {
+  client: LedgerClient
+  person: PersonRecord
+  phone: string
+  onDone: () => void
+}) {
+  const cache = useQueryClient()
+  const [name, setName] = useState(person.name)
+  const [typed, setTyped] = useState(phone)
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    const clean = cleanPhone(typed)
+    if (name.trim() === '') return setError('A person needs a name')
+    if (!clean.ok) return setError(clean.reason)
+    setBusy(true)
+    setError(undefined)
+    try {
+      await updatePerson(client, { id: person.counterpartyId, name, phone: clean.phone })
+      await cache.invalidateQueries()
+      onDone()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save.')
+      setBusy(false)
+    }
+  }
+
+  const field = 'mt-1 block min-h-12 w-full rounded-control border border-line bg-surface px-4 text-base text-ink'
+  return (
+    <form onSubmit={save} aria-label="Edit person" className="mb-4 rounded-card border border-line bg-surface p-4">
+      <label className="block text-sm text-muted">
+        Name
+        <input className={field} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+      </label>
+      <label className="mt-2 block text-sm text-muted">
+        Phone (optional)
+        <input
+          className={field}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          type="tel"
+          inputMode="tel"
+          autoComplete="off"
+          placeholder="+372 5555 1234"
+        />
+      </label>
+      <p className="mt-1 text-xs text-muted">
+        With the country code. It is used only to open a reminder in WhatsApp or a text message.
+      </p>
+      {error && (
+        <p role="alert" className="mt-1 text-sm text-negative">
+          {error}
+        </p>
+      )}
+      <button
+        disabled={busy}
+        className="mt-3 min-h-12 w-full rounded-control bg-primary font-semibold text-surface active:bg-deep disabled:opacity-60"
+      >
+        {busy ? 'Saving…' : 'Save'}
+      </button>
+    </form>
   )
 }
 

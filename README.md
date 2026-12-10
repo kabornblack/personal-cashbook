@@ -355,3 +355,7 @@ Local changes to `supabase/config.toml`: `project_id`, auth URLs (port 5173),
 six-digit code templates, SQL seeding off (seeding is `npm run seed`), a higher
 sign-in rate limit for tests, and analytics, edge runtime and pg-delta off. The
 edge runtime is unused and segfaulted on the machine this was built on.
+
+## Deploying
+
+Vercel's own Git deploys are off (`vercel.json`). The `deploy` job in CI deploys to production after the tests pass, using the GitHub Actions secret `VERCEL_TOKEN`. Until it is set the job only warns "Not deployed".

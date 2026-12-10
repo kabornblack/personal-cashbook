@@ -618,6 +618,26 @@ AW. LISTS, AND FIXING A MISTAKE. A person's page (#/person/<id>) states the posi
    day with a note naming the entry it corrects. Entries that the Add screen
    cannot express (write-offs) can be deleted but not edited.
 
+## Slice 14 decisions
+
+AX. CI IS THE ONLY DEPLOY PATH. vercel.json turns off Git-triggered deploys. The
+   `deploy` job in .github/workflows/ci.yml needs the `test` job and runs only on a
+   push to main, using the repository secret VERCEL_TOKEN. Without the secret it
+   warns "Not deployed" and does not fail.
+
+AY. PHONE NUMBERS are optional everywhere. cleanPhone (src/lib/phone.ts) requires a
+   country code (+ or 00) and stores +digits. A reminder with a phone opens that
+   conversation; without one it opens the contact chooser. For a new person with an
+   earlier debt the phone is saved by a best-effort update after the atomic RPC.
+
+AZ. THE YEAR. #/year/<yyyy> shows cash-basis closing figures and, separately, the
+   prior-year adjustments. CSV and PDF exports list every numbered entry (opening
+   balances and write-offs included, reversals shown, nothing filtered) with number,
+   date, source document, amounts and description. They are NOT labelled
+   päevaraamat (see T). "Lock this year" is offered only after an export in the
+   same visit, only for a year that has ended, and its copy says it guards against
+   accidents and that corrections land in the current year (see N).
+
 ## Before any deploy
 Hosted has migrations through 0019 (applied 2026-12-10; scripts/schema-check.ts
 clean). A new migration reaches it with `npm run hosted:push`, which runs the schema

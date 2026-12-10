@@ -1,6 +1,7 @@
 // A full-screen list for choosing a person or a category. The name field is not
 // focused by itself: the OS keyboard should appear only when asked for.
 import { type FormEvent, useEffect, useState } from 'react'
+import { cleanPhone } from '../lib/phone.ts'
 import { Avatar } from '../ui/parts.tsx'
 
 export interface Choice {
@@ -24,9 +25,11 @@ export function Picker({
   onPick: (id: string) => void
   onClose: () => void
   /** When given, a name can be added. If the list has it already, the user is asked. */
-  onCreate?: (name: string) => void
+  onCreate?: (name: string, phone?: string) => void
 }) {
   const [typed, setTyped] = useState('')
+  const [phoneTyped, setPhoneTyped] = useState('')
+  const phone = cleanPhone(phoneTyped)
   const wanted = typed.trim().toLowerCase()
   const shown = choices.filter((c) => c.name.toLowerCase().includes(wanted))
   const same = choices.filter((c) => c.name.toLowerCase() === wanted)
@@ -43,10 +46,10 @@ export function Picker({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!onCreate || wanted === '') return
+    if (!onCreate || wanted === '' || !phone.ok) return
     // Only the user can say whether it is the same person.
     if (same.length > 0) return setAsking(true)
-    onCreate(typed.trim())
+    onCreate(typed.trim(), phone.phone ?? undefined)
   }
 
   return (
@@ -79,8 +82,28 @@ export function Picker({
                 enterKeyHint="done"
               />
             </label>
+            <label className="mt-2 block text-sm text-muted">
+              Phone (optional)
+              <input
+                className="mt-1 block min-h-12 w-full rounded-control border border-line bg-surface px-4 text-base text-ink"
+                value={phoneTyped}
+                onChange={(e) => setPhoneTyped(e.target.value)}
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                placeholder="+372 5555 1234"
+              />
+            </label>
+            {!phone.ok && (
+              <p role="alert" className="mt-1 text-sm text-negative">
+                {phone.reason}
+              </p>
+            )}
             {wanted !== '' && !asking && (
-              <button className="mt-2 min-h-12 w-full rounded-control bg-primary font-semibold text-surface active:bg-deep">
+              <button
+                disabled={!phone.ok}
+                className="mt-2 min-h-12 w-full rounded-control bg-primary font-semibold text-surface active:bg-deep disabled:bg-tint disabled:text-muted"
+              >
                 Add “{typed.trim()}”
               </button>
             )}
@@ -104,7 +127,7 @@ export function Picker({
                 <button
                   type="button"
                   className="mt-2 min-h-12 w-full rounded-control bg-primary px-3 font-semibold text-surface active:bg-deep"
-                  onClick={() => onCreate(typed.trim())}
+                  onClick={() => onCreate(typed.trim(), phone.ok ? (phone.phone ?? undefined) : undefined)}
                 >
                   No, a different {typed.trim()}
                 </button>

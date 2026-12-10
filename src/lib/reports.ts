@@ -8,6 +8,8 @@ export interface Book {
   kind: 'personal' | 'fie' | 'company'
   baseCurrency: string
   fiscalYearStartMonth: number
+  /** Entries dated on or before this cannot be added or moved. Absent in older copies. */
+  lockedThrough?: string | null
 }
 
 export interface CounterpartyBalance {
@@ -40,7 +42,7 @@ export function fiscalYearOf(date: Date, startMonth: number): number {
 export async function fetchBooks(client: LedgerClient): Promise<Book[]> {
   const { data, error } = await client
     .from('books')
-    .select('id, name, kind, base_currency, fiscal_year_start_month')
+    .select('id, name, kind, base_currency, fiscal_year_start_month, locked_through_date')
     .is('archived_at', null)
     .order('created_at')
   if (error) throw error
@@ -50,6 +52,7 @@ export async function fetchBooks(client: LedgerClient): Promise<Book[]> {
     kind: row.kind,
     baseCurrency: row.base_currency,
     fiscalYearStartMonth: row.fiscal_year_start_month,
+    lockedThrough: row.locked_through_date,
   }))
 }
 

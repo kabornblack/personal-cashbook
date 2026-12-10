@@ -92,7 +92,12 @@ export function useRecordEntry(
       // The wait before an attempt may have outlasted the sign-in.
       if (!alive.current) return Promise.reject(new Error('Stopped'))
       return isNewPerson(item)
-        ? addPerson(client, { id: item.requestId, bookId: item.bookId, name: item.name })
+        ? addPerson(client, {
+            id: item.requestId,
+            bookId: item.bookId,
+            name: item.name,
+            phone: item.phone,
+          })
         : record(client, item)
     },
     onMutate: async (item): Promise<{ before?: Person }> => {

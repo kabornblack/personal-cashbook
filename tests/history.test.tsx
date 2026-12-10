@@ -2,29 +2,17 @@
 // The pages where recorded data becomes visible, and where a mistake is fixed:
 // a person's statement, the business book, and an entry's own page with Edit and
 // Delete. Against the local database, driven as a person would drive it.
-import { randomUUID } from 'node:crypto'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { cleanup, configure, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isoDate } from '../src/lib/dates.ts'
-import {
-  addPerson,
-  formatMoney,
-  recordMoneyIn,
-  recordMoneyOut,
-  recordPayment,
-} from '../src/lib/ledger/index.ts'
-import { fetchSetup } from '../src/lib/reports.ts'
-import { app } from './app.tsx'
+import { formatMoney } from '../src/lib/ledger/index.ts'
+import { mount, seed, today, year } from './fixtures.tsx'
 import { admin, createUser, must, pool, type User } from './helpers.ts'
 
 configure({ asyncUtilTimeout: 10_000 })
 vi.setConfig({ testTimeout: 60_000 })
 
 const eur = (minor: bigint) => formatMoney(minor, 'EUR')
-const today = isoDate()
-const year = new Date().getFullYear()
 
 beforeEach(() => {
   window.location.hash = ''
@@ -32,52 +20,6 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 afterAll(() => pool.end())
-
-async function seed(user: User) {
-  const setup = await fetchSetup(user.client)
-  const personal = setup.books.find((b) => b.kind === 'personal')!
-  const fie = setup.books.find((b) => b.kind === 'fie')!
-  const person = async (name: string) => {
-    const id = randomUUID()
-    await addPerson(user.client, { id, bookId: personal.id, name })
-    return id
-  }
-  const pay = (
-    personId: string,
-    direction: 'to_them' | 'from_them',
-    minor: bigint,
-    date = today,
-  ) =>
-    recordPayment(user.client, {
-      bookId: personal.id,
-      direction,
-      amountMinor: minor,
-      currency: 'EUR',
-      date,
-      counterpartyId: personId,
-      accountId: setup.defaultAccounts[personal.id]!,
-      requestId: randomUUID(),
-    })
-  const business = (kind: 'in' | 'out', minor: bigint, category: string) =>
-    (kind === 'in' ? recordMoneyIn : recordMoneyOut)(user.client, {
-      bookId: fie.id,
-      amountMinor: minor,
-      currency: 'EUR',
-      date: today,
-      description: category,
-      categoryId: setup.categories.find((c) => c.bookId === fie.id && c.name === category)!.id,
-      accountId: setup.defaultAccounts[fie.id]!,
-      requestId: randomUUID(),
-    })
-  return { setup, personal, fie, person, pay, business }
-}
-
-function mount(user: User, hash: string) {
-  window.location.hash = hash
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={queries}>{app(user.client, user.id)}</QueryClientProvider>)
-  return userEvent.setup()
-}
 
 /** The link inside an entry's row: that is what a finger taps. */
 const row = async (number: string) =>

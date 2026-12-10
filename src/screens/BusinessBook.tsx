@@ -99,6 +99,13 @@ export function BusinessBook({
         ))}
       </section>
 
+      <a
+        href={`#/year/${year}`}
+        className="mt-3 flex min-h-11 items-center font-medium text-primary"
+      >
+        Closing figures, export and lock for {year} ›
+      </a>
+
       <section aria-label="Entries" className="mt-5">
         <h2 className="font-display text-xl font-semibold">Entries</h2>
         {!rows ? (

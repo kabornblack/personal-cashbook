@@ -16,6 +16,8 @@ import {
   recordOpeningBalance,
   recordRepayment,
   type Replacement,
+  isTransient,
+  updatePerson,
 } from './ledger/index.ts'
 import type { EntryDetail } from './history.ts'
 import {
@@ -142,6 +144,8 @@ export interface Draft {
   payment?: 'to_them' | 'from_them'
   /** An earlier debt to a person not yet in the book: both arrive, or neither. */
   createsPerson?: boolean
+  /** Their phone number, if one was given. Saved just after the debt arrives. */
+  personPhone?: string
 }
 
 /**
@@ -154,6 +158,8 @@ export interface NewPerson {
   requestId: string
   bookId: string
   name: string
+  /** Optional, already in the form `cleanPhone` returns. */
+  phone?: string
 }
 
 /** The person an entry creates, as they are listed until the server has them. */
@@ -278,6 +284,17 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
         personId: draft.person!.id,
         personName: draft.person!.name,
         direction: draft.shape,
+      }).then(async (id) => {
+        // A number is a convenience, not part of the debt: if it cannot be saved
+        // for good (not merely for now), the debt is still recorded.
+        if (draft.personPhone) {
+          try {
+            await updatePerson(client, { id: draft.person!.id, phone: draft.personPhone })
+          } catch (error) {
+            if (isTransient(error)) throw error
+          }
+        }
+        return id
       })
     }
     return recordOpeningBalance(client, {
