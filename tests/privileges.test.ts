@@ -37,6 +37,8 @@ const RPCS = [
   'record_money_in',
   'record_money_out',
   'record_opening_balance',
+  'record_opening_balance_for_new_person',
+  'record_payment',
   'record_repayment',
   'record_write_off',
   'reverse_entry',

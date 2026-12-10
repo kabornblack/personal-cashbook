@@ -64,11 +64,12 @@ export function AddEntry({
   /** Earlier entries still on their way to the server. */
   unsent?: number
   onSave: (draft: Draft) => void
+  /** Adds someone on their own. Not used by earlier debts: they bring their person. */
   onAddPerson: (person: NewPerson) => void
 }) {
   // Opens on the side used last, so the common case stays one tap.
   const [selection, setSelection] = useState<Selection>(() => {
-    if (opening) return 'owed_to_you'
+    if (opening) return initial ? (initial.shape as OpeningShape) : 'owed_to_you'
     if (initial) return choiceOf(initial)
     return SIDES[remembered(LAST_SIDE) === 'business' ? 'business' : 'someone'].choices[0]!
   })
@@ -84,7 +85,16 @@ export function AddEntry({
   const [recorded, setRecorded] = useState('')
   // On the earlier-debts screen a new person is created together with the debt,
   // not when their name is typed, so that backing out leaves no one behind.
-  const [fresh, setFresh] = useState<NewPerson>()
+  const [fresh, setFresh] = useState<NewPerson | undefined>(() =>
+    initial?.createsPerson
+      ? {
+          kind: 'person',
+          requestId: initial.person!.id,
+          bookId: initial.book.id,
+          name: initial.person!.name,
+        }
+      : undefined,
+  )
   // A double tap must not record the entry twice.
   const done = useRef(false)
 
@@ -171,6 +181,10 @@ export function AddEntry({
       person:
         info.needs === 'person' ? { id: person!.counterpartyId, name: person!.name } : undefined,
       repayment,
+      // The database decides what to call it, from the balance it holds.
+      payment:
+        selection === 'paid_them' ? 'to_them' : selection === 'paid_me' ? 'from_them' : undefined,
+      createsPerson: opening && !!fresh && fresh.requestId === personId,
     }
     if (draft.category) {
       try {
@@ -180,8 +194,7 @@ export function AddEntry({
       }
     }
     if (opening) {
-      // The person goes first, then the debt, in the same breath.
-      if (fresh && fresh.requestId === personId) onAddPerson(fresh)
+      // A new person arrives with the debt, in one piece.
       setFresh(undefined)
       // Stay here: people usually have more than one earlier debt.
       setRecorded(`Recorded: ${consequence}. Add another, or tap Done.`)
@@ -414,7 +427,8 @@ export function AddEntry({
           onClick={() => setNoteOpen(!noteOpen)}
           className="min-h-11 truncate rounded-control border border-dashed border-muted px-2 text-sm text-muted"
         >
-          {note.trim() || 'Add a note'}
+          {/* The text itself is shown once: here when closed, in the field when open. */}
+          {noteOpen ? 'Done' : note.trim() || 'Add a note'}
         </button>
       </div>
       {noteOpen && (

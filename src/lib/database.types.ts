@@ -664,6 +664,37 @@ export type Database = {
         }
         Returns: string
       }
+      record_opening_balance_for_new_person: {
+        Args: {
+          p_amount_minor: number
+          p_book_id: string
+          p_currency: string
+          p_description: string
+          p_direction: string
+          p_entry_date: string
+          p_note?: string
+          p_person_id: string
+          p_person_name: string
+          p_request_id?: string
+          p_source_doc_ref?: string
+        }
+        Returns: string
+      }
+      record_payment: {
+        Args: {
+          p_account_id: string
+          p_amount_minor: number
+          p_book_id: string
+          p_counterparty_id: string
+          p_currency: string
+          p_direction: string
+          p_entry_date: string
+          p_note?: string
+          p_request_id?: string
+          p_source_doc_ref?: string
+        }
+        Returns: string
+      }
       record_repayment: {
         Args: {
           p_account_id: string

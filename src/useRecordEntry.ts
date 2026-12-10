@@ -19,6 +19,7 @@ import {
   type Draft,
   isNewPerson,
   newcomer,
+  personOfDraft,
   type Queued,
   record,
   yearOf,
@@ -109,6 +110,18 @@ export function useRecordEntry(
         return {}
       }
       const draft = item
+      // A debt that brings its person: listed at once, and taken off again if the
+      // database refuses, since it has then added no one.
+      if (draft.createsPerson) {
+        const person = personOfDraft(draft)
+        cachePerson(userId, person)
+        await cache.cancelQueries({ queryKey: peopleKey })
+        cache.setQueryData<Person[]>(peopleKey, (people) =>
+          !people || people.some((p) => p.counterpartyId === person.counterpartyId)
+            ? people
+            : [...people, person],
+        )
+      }
       if (resumed.current.has(draft.requestId)) return {}
       // A refetch already on its way must not overwrite the new figures.
       await cache.cancelQueries({ queryKey: peopleKey })
@@ -135,7 +148,8 @@ export function useRecordEntry(
         return onFailed(item, error)
       }
       const draft = item
-      if (!resumed.current.has(draft.requestId)) {
+      if (draft.createsPerson) unlist(draft.person!.id)
+      else if (!resumed.current.has(draft.requestId)) {
         apply(draft, -1n)
         const before = context?.before
         if (before) {

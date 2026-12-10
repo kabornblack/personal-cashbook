@@ -97,6 +97,7 @@ supabase/migrations/   numbered SQL; never edit one that has run
   0016_align_service_role      same privileges hosted as local
   0017_request_ids_and_default_account
   0018_people_may_share_names
+  0019_payment_intent_and_person_with_debt   record_payment, new person + debt as one
 supabase/templates/    sign-in code email
 src/lib/ledger/        the only write path to the ledger, and money helpers
 src/lib/reports.ts     reads: books, people, year summaries

@@ -7,6 +7,8 @@
 import {
   formatMoney,
   type LedgerClient,
+  recordOpeningBalanceForNewPerson,
+  recordPayment,
   recordBorrow,
   recordLend,
   recordMoneyIn,
@@ -122,8 +124,16 @@ export interface Draft {
   accountId?: string
   category?: { id: string; name: string }
   person?: { id: string; name: string }
-  /** Set for 'repaid': 'in' means they pay you back. */
+  /** What the screen predicted, from the balance it had. Only 'in' and 'out' are final. */
   repayment?: 'in' | 'out'
+  /**
+   * Set for entries with a person: which way the money moved. The database decides
+   * whether that is a loan, a borrowing or a repayment, so `shape` and `repayment`
+   * above only drive what the screen shows until it reads the figures again.
+   */
+  payment?: 'to_them' | 'from_them'
+  /** An earlier debt to a person not yet in the book: both arrive, or neither. */
+  createsPerson?: boolean
 }
 
 /**
@@ -137,6 +147,15 @@ export interface NewPerson {
   bookId: string
   name: string
 }
+
+/** The person an entry creates, as they are listed until the server has them. */
+export const personOfDraft = (draft: Draft): Person =>
+  newcomer({
+    kind: 'person',
+    requestId: draft.person!.id,
+    bookId: draft.book.id,
+    name: draft.person!.name,
+  })
 
 /** What waits in the outbox. */
 export type Queued = Draft | NewPerson
@@ -244,6 +263,15 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
     requestId: draft.requestId,
   }
   if (draft.shape === 'owed_to_you' || draft.shape === 'owed_by_you') {
+    if (draft.createsPerson) {
+      return recordOpeningBalanceForNewPerson(client, {
+        ...facts,
+        counterpartyId: draft.person!.id,
+        personId: draft.person!.id,
+        personName: draft.person!.name,
+        direction: draft.shape,
+      })
+    }
     return recordOpeningBalance(client, {
       ...facts,
       counterpartyId: draft.person!.id,
@@ -251,6 +279,14 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
     })
   }
   const paid = { ...facts, accountId: draft.accountId! }
+  if (draft.payment) {
+    return recordPayment(client, {
+      ...paid,
+      counterpartyId: draft.person!.id,
+      direction: draft.payment,
+    })
+  }
+  // Left over from before the database decided: an entry already saved this way.
   switch (draft.shape) {
     case 'in':
       return recordMoneyIn(client, { ...paid, categoryId: draft.category!.id })

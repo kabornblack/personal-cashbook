@@ -72,6 +72,16 @@ export interface RepaymentArgs extends LendArgs {
   direction: 'in' | 'out'
 }
 
+/**
+ * Which way money moved between you and a person, and nothing more. The database
+ * decides from what is owed at that moment whether it is a loan, a borrowing or a
+ * repayment, so a figure that is out of date on the device cannot make it fail.
+ */
+export interface PaymentArgs extends Omit<LendArgs, 'description'> {
+  /** 'to_them': you paid them. 'from_them': they paid you. */
+  direction: 'to_them' | 'from_them'
+}
+
 /** A debt that already existed. No money moves, so no money account is involved. */
 export interface OpeningBalanceArgs extends Omit<CommonArgs, 'accountId'> {
   counterpartyId: string
@@ -81,6 +91,13 @@ export interface OpeningBalanceArgs extends Omit<CommonArgs, 'accountId'> {
 /** Forgiving some or all of what a person owes you. No money moves. */
 export interface WriteOffArgs extends Omit<CommonArgs, 'accountId'> {
   counterpartyId: string
+}
+
+/** An earlier debt to someone who is not in the book yet: both or neither. */
+export interface OpeningBalanceForNewPersonArgs extends OpeningBalanceArgs {
+  /** The new person's id, chosen on the device. */
+  personId: string
+  personName: string
 }
 
 type Own = 'bookId' | 'requestId'
@@ -190,6 +207,37 @@ export async function recordRepayment(client: LedgerClient, args: RepaymentArgs)
       ...common(args),
       p_direction: args.direction,
       p_counterparty_id: args.counterpartyId,
+    }),
+  )
+}
+
+export async function recordPayment(client: LedgerClient, args: PaymentArgs): Promise<string> {
+  // No description: the database words it from what the entry turns out to be.
+  const { p_description: _worded, ...rest } = common({ ...args, description: '' })
+  return unwrap(
+    await client.rpc('record_payment', {
+      ...rest,
+      p_direction: args.direction,
+      p_counterparty_id: args.counterpartyId,
+    }),
+  )
+}
+
+/**
+ * Adds a person and records what they already owed, or were owed, in one
+ * transaction. If the debt is refused, no one is added. Sending it again, with the
+ * same request id, changes nothing.
+ */
+export async function recordOpeningBalanceForNewPerson(
+  client: LedgerClient,
+  args: OpeningBalanceForNewPersonArgs,
+): Promise<string> {
+  return unwrap(
+    await client.rpc('record_opening_balance_for_new_person', {
+      ...facts(args),
+      p_direction: args.direction,
+      p_person_id: args.personId,
+      p_person_name: args.personName.trim(),
     }),
   )
 }

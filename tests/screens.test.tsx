@@ -555,7 +555,7 @@ describe('a new person without a connection', () => {
 
     online()
     await waitFor(() => expect(outbox(user.id)).toEqual([]), { timeout: 15_000 })
-    expect(sent).toEqual(['counterparties', 'rpc/record_lend'])
+    expect(sent).toEqual(['counterparties', 'rpc/record_payment'])
     const [mart, ...others] = await storedPeople(user)
     expect(others).toEqual([])
     expect(mart!.name).toBe('Mart')

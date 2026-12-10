@@ -426,7 +426,85 @@ describe('taps before the rest of the app has loaded', () => {
 
     arrive()
     await waitFor(() => expect(outbox(USER)).toEqual([]), slowly)
-    expect(state.sent.map((s) => s.what)).toEqual(['counterparties', 'rpc/record_lend'])
+    expect(state.sent.map((s) => s.what)).toEqual(['counterparties', 'rpc/record_payment'])
     expect(state.sent[1]!.body.p_counterparty_id).toBe(state.sent[0]!.body.id)
+  }, 20_000)
+})
+
+describe('which way the money moved', () => {
+  /** Opens Add, types 5, picks the person, taps the direction, saves. */
+  async function pay(client: LedgerClient, direction: string, who: string) {
+    const { person } = await openAdd(client)
+    await person.click(screen.getByRole('button', { name: direction }))
+    await person.click(within(screen.getByRole('group', { name: 'Amount keypad' })).getByRole('button', { name: '5' }))
+    await person.click(chips().getByRole('button', { name: who }))
+    await person.click(saveButton())
+  }
+
+  it('is all that is sent, so a stale balance cannot make it fail', async () => {
+    // The screen believes Tom owes €10 and predicts a repayment; Bo owes nothing and
+    // it predicts a borrowing. Either way the server is told only the direction.
+    const { state, client } = server()
+    await pay(client, 'They paid me', 'Tom')
+    await waitFor(() => expect(state.sent.map((s) => s.what)).toEqual(['rpc/record_payment']))
+    expect(state.sent[0]!.body).toMatchObject({
+      p_direction: 'from_them',
+      p_counterparty_id: 'tom',
+      p_amount_minor: '500',
+    })
+    expect(state.sent[0]!.body).not.toHaveProperty('p_description')
+  })
+
+  it('says to_them for "I paid them", whoever owes whom', async () => {
+    const { state, client } = server()
+    await pay(client, 'I paid them', 'Ann')
+    await waitFor(() => expect(state.sent.map((s) => s.what)).toEqual(['rpc/record_payment']))
+    expect(state.sent[0]!.body).toMatchObject({ p_direction: 'to_them', p_counterparty_id: 'ann' })
+  })
+})
+
+describe('an earlier debt for a new person', () => {
+  it('is sent as one unit, and listed until the server has it', async () => {
+    const { state, client } = server()
+    window.location.hash = '#/opening'
+    const { person } = open(client)
+    await screen.findByTestId('second-row')
+    await person.click(screen.getByRole('button', { name: '5' }))
+    await person.click(screen.getByTestId('second-row'))
+    const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
+    await person.type(sheet.getByLabelText('Name'), 'Mart')
+    await person.click(sheet.getByRole('button', { name: 'Add “Mart”' }))
+    // Nothing has been sent for a name alone.
+    expect(state.sent).toEqual([])
+    await person.click(saveButton())
+    await waitFor(() => expect(outbox(USER)).toEqual([]), slowly)
+    expect(state.sent.map((s) => s.what)).toEqual(['rpc/record_opening_balance_for_new_person'])
+    expect(state.sent[0]!.body).toMatchObject({
+      p_person_name: 'Mart',
+      p_direction: 'owed_to_you',
+      p_amount_minor: '500',
+    })
+    expect(state.sent[0]!.body.p_person_id).toBeTruthy()
+  }, 20_000)
+
+  it('leaves no one listed when the debt is refused', async () => {
+    const { state, client } = server()
+    state.writes = ['refuse']
+    window.location.hash = '#/opening'
+    const { person, queries } = open(client)
+    await screen.findByTestId('second-row')
+    await person.click(screen.getByRole('button', { name: '5' }))
+    await person.click(screen.getByTestId('second-row'))
+    const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
+    await person.type(sheet.getByLabelText('Name'), 'Mart')
+    await person.click(sheet.getByRole('button', { name: 'Add “Mart”' }))
+    await person.click(saveButton())
+    await waitFor(() => expect(outbox(USER)).toEqual([]), slowly)
+    await waitFor(() =>
+      expect(
+        (queries.getQueryData<Array<{ name: string }>>(['people']) ?? []).some((p) => p.name === 'Mart'),
+      ).toBe(false),
+    )
+    expect(state.sent).toEqual([])
   }, 20_000)
 })

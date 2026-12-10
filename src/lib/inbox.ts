@@ -3,7 +3,7 @@
  * written to the outbox and held; it takes them over, in order, when it connects.
  */
 import { cachePerson, keepInOutbox } from './device.ts'
-import { isNewPerson, newcomer, type Queued } from './entry.ts'
+import { isNewPerson, newcomer, personOfDraft, type Queued } from './entry.ts'
 
 type Sender = (item: Queued) => void
 
@@ -25,6 +25,7 @@ export function createInbox(userId: string): Inbox {
       held.push(item)
       keepInOutbox(userId, item)
       if (isNewPerson(item)) cachePerson(userId, newcomer(item))
+      else if (item.createsPerson) cachePerson(userId, personOfDraft(item))
     },
     connect(next) {
       for (const item of held) next(item)

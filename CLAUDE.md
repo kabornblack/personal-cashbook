@@ -577,18 +577,29 @@ AT. THE USER CHOOSES THE SIDE; THE SHAPE FOLLOWS (replaces AD, and the five chip
    to entry kinds (shapeFor): "I paid them" is a repayment while you owe that
    person, else a loan; "They paid me" is a repayment while they owe you, else a
    borrow. Each person has one account, so this only changes the label, never the
-   balance. The server still re-checks direction (AL). The screen says what will
+   balance. The screen's choice of kind is only a prediction from its cached
+   balance (see AV). The screen says what will
    happen ("Tom will owe you EUR 50", "This clears what you owe Tom", "Recorded as
    business income for 2026"), never which book it goes in. Earlier debts keep
    their own two chips.
 
 AU. EARLIER DEBTS CREATE THE PERSON WITH THE DEBT. On that screen a new person is
-   held on the screen and queued together with the opening balance when Save is
-   tapped (person first, then the entry, in the same outbox). Backing out leaves
-   no one behind. Save needs an amount. This is not a single database
-   transaction: if the server refuses the debt, the person added a moment earlier
-   stays. A person with nothing owed is shown once ("settled", or only "Nothing
-   recorded yet"), never with a zero figure as well.
+   held on the screen until Save, and then sent as ONE unit: the RPC
+   record_opening_balance_for_new_person creates the person and the opening
+   balance in a single transaction, so either both arrive or neither does (Draft
+   .createsPerson in the outbox). Backing out, or a refusal, leaves no one behind.
+   Save needs an amount. A person with nothing owed is shown once ("settled", or
+   only "Nothing recorded yet"), never with a zero figure as well.
+
+AV. THE SERVER DECIDES THE KIND. For Someone entries the app sends intent only:
+   the person, the amount and which way the money moved, through record_payment
+   (direction 'to_them' = I paid them, 'from_them' = they paid me). The database,
+   which holds the true balance, picks lend / borrow / repayment_in /
+   repayment_out and words the description ("Lent to Tom", "Tom paid you back"),
+   so a stale balance on the device cannot make a save fail; paying or being paid
+   is never impossible. The on-screen sentence is a prediction from the cache and
+   is corrected on the next read. record_lend, record_borrow and record_repayment
+   keep their own direction checks (AL) for callers that name a kind.
 
 ## Before any deploy
 Hosted has migrations through 0018 (applied 2026-12-09; scripts/schema-check.ts
