@@ -26,3 +26,5 @@ supabase/.branches/
 test-report.json
 
 .vercel
+
+test-failures/
