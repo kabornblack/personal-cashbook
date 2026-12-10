@@ -1,6 +1,7 @@
 // The screen that matters most: amount, who or what, save. The keypad is our
 // own, so no OS keyboard appears. With `opening`, the same screen records debts
 // that already existed.
+import { firstLaunchNote } from '../lib/copy.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Amount, amountOf, EMPTY, type Key, press } from '../lib/amountPad.ts'
 import { dayLabel, isoDate } from '../lib/dates.ts'
@@ -160,9 +161,15 @@ export function AddEntry({
   // 'repaid' is only chosen while something is owed, so this is always set for it.
   const repayment = shape === 'repaid' ? (repaymentDirection(balance) ?? undefined) : undefined
 
+  const ready = !!setup && !!people
+
   /** What is still missing, in the words the save button shows. */
   function missingWhat(): string {
-    if (!setup || !people) return unavailable ?? 'Loading…'
+    if (!ready) {
+      if (unavailable) return unavailable
+      // The keypad works at once; only Save has to wait for the books.
+      return 'Setting up your books…'
+    }
     if (!book) return 'No book for this kind of entry'
     if (amount.minor === 0n) return 'Enter an amount'
     if (info.needs === 'category') return category ? '' : 'No category to use'
@@ -357,7 +364,7 @@ export function AddEntry({
             fractionClassName="text-muted"
           />
         </p>
-        <p className="mt-1 text-sm text-muted">{where}</p>
+        <p className="mt-1 text-sm text-muted">{ready ? where : firstLaunchNote(unavailable)}</p>
         {recorded && (
           <p role="status" className="mt-2 text-sm font-medium text-positive">
             {recorded}
@@ -416,9 +423,11 @@ export function AddEntry({
               {info.needs === 'person' ? 'Who' : 'Category'}
             </span>
             <span className="block truncate font-medium">
-              {info.needs === 'person'
-                ? (person?.name ?? 'Choose a person')
-                : (category?.name ?? '—')}
+              {!ready
+                ? 'Getting ready…'
+                : info.needs === 'person'
+                  ? (person?.name ?? (choosable.length === 0 ? 'Add someone' : 'Choose a person'))
+                  : (category?.name ?? '—')}
             </span>
           </span>
         </button>

@@ -211,6 +211,21 @@ describe('locking the year', () => {
     const again = mount(user, `#/year/${lastYear}`)
     await screen.findByText(/The business book is locked through/)
     await again.click(screen.getByRole('button', { name: 'Remove the lock' }))
+    // A deliberate second step, which says what removing it allows.
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Remove the lock' }))
+    expect(confirm.getByText(/can be added, changed or deleted again/)).toBeTruthy()
+    expect(confirm.getByText(/differ from the CSV or PDF you already exported/)).toBeTruthy()
+    {
+      const [still] = must(await user.client.from('books').select('locked_through_date').eq('id', s.fie.id))
+      expect(still!.locked_through_date).toBe(`${lastYear}-12-31`)
+    }
+    // Keeping it changes nothing.
+    await again.click(confirm.getByRole('button', { name: 'Keep the lock' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await again.click(screen.getByRole('button', { name: 'Remove the lock' }))
+    await again.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove the lock anyway' }),
+    )
     await screen.findByText(/Download a copy first/)
     const [book] = must(await user.client.from('books').select('locked_through_date').eq('id', s.fie.id))
     expect(book!.locked_through_date).toBeNull()

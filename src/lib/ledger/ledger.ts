@@ -98,6 +98,8 @@ export interface OpeningBalanceForNewPersonArgs extends OpeningBalanceArgs {
   /** The new person's id, chosen on the device. */
   personId: string
   personName: string
+  /** Optional: + and the country code. Saved with the person, in the same transaction. */
+  personPhone?: string
 }
 
 type Own = 'bookId' | 'requestId'
@@ -259,6 +261,7 @@ export async function recordOpeningBalanceForNewPerson(
       p_direction: args.direction,
       p_person_id: args.personId,
       p_person_name: args.personName.trim(),
+      p_person_phone: args.personPhone,
     }),
   )
 }

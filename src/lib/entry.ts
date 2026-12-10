@@ -16,8 +16,6 @@ import {
   recordOpeningBalance,
   recordRepayment,
   type Replacement,
-  isTransient,
-  updatePerson,
 } from './ledger/index.ts'
 import type { EntryDetail } from './history.ts'
 import {
@@ -283,18 +281,8 @@ export function record(client: LedgerClient, draft: Draft): Promise<string> {
         counterpartyId: draft.person!.id,
         personId: draft.person!.id,
         personName: draft.person!.name,
+        personPhone: draft.personPhone,
         direction: draft.shape,
-      }).then(async (id) => {
-        // A number is a convenience, not part of the debt: if it cannot be saved
-        // for good (not merely for now), the debt is still recorded.
-        if (draft.personPhone) {
-          try {
-            await updatePerson(client, { id: draft.person!.id, phone: draft.personPhone })
-          } catch (error) {
-            if (isTransient(error)) throw error
-          }
-        }
-        return id
       })
     }
     return recordOpeningBalance(client, {

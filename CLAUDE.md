@@ -628,7 +628,9 @@ AX. CI IS THE ONLY DEPLOY PATH. vercel.json turns off Git-triggered deploys. The
 AY. PHONE NUMBERS are optional everywhere. cleanPhone (src/lib/phone.ts) requires a
    country code (+ or 00) and stores +digits. A reminder with a phone opens that
    conversation; without one it opens the contact chooser. For a new person with an
-   earlier debt the phone is saved by a best-effort update after the atomic RPC.
+   earlier debt the phone travels inside record_opening_balance_for_new_person
+   (p_person_phone, migration 0020), so it is saved with the person and the debt or
+   not at all. The RPC refuses a number that is not + and 7 to 15 digits.
 
 AZ. THE YEAR. #/year/<yyyy> shows cash-basis closing figures and, separately, the
    prior-year adjustments. CSV and PDF exports list every numbered entry (opening
@@ -638,8 +640,27 @@ AZ. THE YEAR. #/year/<yyyy> shows cash-basis closing figures and, separately, th
    same visit, only for a year that has ended, and its copy says it guards against
    accidents and that corrections land in the current year (see N).
 
+## Slice 15 decisions
+
+BA. LENT ITEMS. Valuables that are not money (#/items, #/item/new[/personId]). They
+   live in lent_items only: no amount, no postings, never in a balance, year figure,
+   entry or export (tests/items.test.tsx proves the snapshot is unchanged). Written
+   directly with the privileges of Z, through src/lib/items.ts, not the ledger layer,
+   and they need a connection (not queued). Home shows "N items lent out" only when
+   something is out. A person's page lists their open items under the statement.
+   Returned sets returned_on to today; Lost asks first. Returned and lost items are
+   kept but not listed.
+
+BB. FIRST LAUNCH. With nothing cached, Save reads "Setting up your books…" (the
+   keypad works meanwhile), the Who row says "Getting ready…", and a line says what
+   is happening. Opened offline for the first time: "Connect once to get started"
+   and why. Words are in src/lib/copy.ts. This replaces AS.
+
+BC. REMOVING A LOCK is a second, deliberate step that says it allows changes to
+   figures already exported; "Keep the lock" is the first button.
+
 ## Before any deploy
 Hosted has migrations through 0019 (applied 2026-12-10; scripts/schema-check.ts
-clean). A new migration reaches it with `npm run hosted:push`, which runs the schema
+clean). Migration 0020 exists locally and is NOT yet on hosted. A new migration reaches it with `npm run hosted:push`, which runs the schema
 check afterwards. The order of the rest of the pass is in the README, "The order,
 in one pass".

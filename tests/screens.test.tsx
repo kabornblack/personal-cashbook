@@ -437,6 +437,34 @@ describe('people on Home', () => {
   })
 })
 
+describe('the very first launch', () => {
+  it('says what it is waiting for, lets the amount be typed, and then carries on', async () => {
+    const { user, control } = await newUser()
+    let release!: () => void
+    const held = new Promise<null>((resolve) => {
+      release = () => resolve(null)
+    })
+    control.gate = (url) => (url.includes('/rest/v1/') ? held : Promise.resolve(null))
+    window.location.hash = '#/add'
+    const person = open(user)
+
+    await waitFor(() => expect(saveButton().textContent).toBe('Setting up your books…'))
+    await keys(person, '5')
+    // Not "Loading…": what is happening, in words.
+    expect(saveButton().textContent).toBe('Setting up your books…')
+    expect(screen.getByText(/Getting your books ready\. You can start typing/)).toBeTruthy()
+    const who = screen.getByTestId('second-row') as HTMLButtonElement
+    expect(who.disabled).toBe(true)
+    expect(who.textContent).toContain('Getting ready…')
+
+    release()
+    await waitFor(() => expect(saveButton().textContent).toBe('Choose who'))
+    expect((screen.getByTestId('second-row') as HTMLButtonElement).textContent).toContain(
+      'Add someone',
+    )
+  })
+})
+
 describe('without a connection', () => {
   it('says so instead of loading for ever', async () => {
     const { user } = await newUser()
@@ -445,7 +473,8 @@ describe('without a connection', () => {
       const person = open(user)
       await screen.findByText(/No connection\. Your figures will load/)
       await go(person, 'Add entry')
-      expect(saveButton().textContent).toBe('No connection')
+      expect(saveButton().textContent).toBe('Connect once to get started')
+      expect(screen.getByText(/needs a connection the first time/)).toBeTruthy()
       expect(saveButton().disabled).toBe(true)
     } finally {
       onlineManager.setOnline(true)

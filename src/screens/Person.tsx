@@ -13,6 +13,7 @@ import {
   withRunningBalance,
 } from '../lib/statement.ts'
 import { EntryRows } from '../ui/EntryRows.tsx'
+import { OpenItems, useOpenItems } from './Items.tsx'
 import { useReadBetweenSaves } from '../useRecordEntry.ts'
 
 export const statementKey = (id: string) => ['statement', id] as const
@@ -26,6 +27,7 @@ export function PersonPage({
 }) {
   const between = useReadBetweenSaves()
   const [editing, setEditing] = useState(false)
+  const items = useOpenItems(client)
   const statement = useQuery({
     queryKey: statementKey(person?.counterpartyId ?? ''),
     queryFn: () => fetchStatement(client, person!.counterpartyId),
@@ -133,6 +135,27 @@ export function PersonPage({
         ) : (
           <EntryRows rows={rows} among={rows} from={from} running />
         )}
+      </section>
+
+      <section aria-label="Items lent" className="mt-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-semibold">Items lent</h2>
+          <a
+            href={`#/item/new/${person.counterpartyId}`}
+            className="inline-flex min-h-11 items-center font-medium text-primary"
+          >
+            Lend an item
+          </a>
+        </div>
+        {(() => {
+          const mine = items.data?.filter((i) => i.personId === person.counterpartyId)
+          if (!mine) return null
+          return mine.length === 0 ? (
+            <p className="mt-1 text-muted">No items out with {person.name}.</p>
+          ) : (
+            <OpenItems client={client} items={mine} />
+          )
+        })()}
       </section>
     </Page>
   )

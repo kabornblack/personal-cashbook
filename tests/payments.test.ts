@@ -184,6 +184,29 @@ describe('record_opening_balance_for_new_person', () => {
     expect(await owes({ id: a.personId })).toBe(20_000n)
   })
 
+  it('saves the phone number with the person, and a repeat changes nothing', async () => {
+    const a = args('Pia', { personPhone: '+37255551234' })
+    const id = await recordOpeningBalanceForNewPerson(user.client, a)
+    expect(await recordOpeningBalanceForNewPerson(user.client, a)).toBe(id)
+    const [row] = must(await user.client.from('counterparties').select('phone').eq('id', a.personId))
+    expect(row!.phone).toBe('+37255551234')
+  })
+
+  it('refuses a malformed phone number, and then records nothing at all', async () => {
+    for (const phone of ['5555 1234', '+12', '+37255551234x']) {
+      const a = args('Rex', { personPhone: phone })
+      await expect(recordOpeningBalanceForNewPerson(user.client, a)).rejects.toThrow(/phone number/)
+    }
+    expect(await people('Rex')).toHaveLength(0)
+  })
+
+  it('works without a phone number', async () => {
+    const a = args('Una')
+    await recordOpeningBalanceForNewPerson(user.client, a)
+    const [row] = must(await user.client.from('counterparties').select('phone').eq('id', a.personId))
+    expect(row!.phone).toBeNull()
+  })
+
   it('leaves no one behind when the debt is refused', async () => {
     for (const bad of [
       { currency: 'eur' },

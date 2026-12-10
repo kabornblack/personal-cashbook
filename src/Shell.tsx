@@ -3,6 +3,7 @@
 import { useMutationState, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { Desk } from './Front.tsx'
+import { LOAD_FAILED, OFFLINE_FIRST } from './lib/copy.ts'
 import { readCache, writeCache } from './lib/device.ts'
 import { describeDraft, isNewPerson, type Queued } from './lib/entry.ts'
 import { formatMoney, type LedgerClient, LedgerError, REQUEST_MISMATCH } from './lib/ledger/index.ts'
@@ -10,6 +11,7 @@ import { fetchPeople, fetchSetup, type Person, type Setup } from './lib/reports.
 import { BusinessBook } from './screens/BusinessBook.tsx'
 import { EditEntry } from './screens/EditEntry.tsx'
 import { EntryPage } from './screens/EntryPage.tsx'
+import { ItemsPage, LendItem } from './screens/Items.tsx'
 import { Home } from './screens/Home.tsx'
 import { PersonPage } from './screens/Person.tsx'
 import { YearPage } from './screens/Year.tsx'
@@ -34,12 +36,17 @@ type Page =
   | { name: 'edit'; id: string }
   | { name: 'business'; year: number | undefined }
   | { name: 'year'; year: number | undefined }
+  | { name: 'items' }
+  | { name: 'lend'; person?: string }
 
 /** The pages that list or correct entries, from the address's hash. */
 function pageFor(route: string): Page | undefined {
   const path = route.split('?')[0]!
   const id = /^#\/(person|entry|edit)\/([^/]+)$/.exec(path)
   if (id) return { name: id[1] as 'person' | 'entry' | 'edit', id: decodeURIComponent(id[2]!) } as Page
+  if (path === '#/items') return { name: 'items' }
+  const lend = /^#\/item\/new(?:\/([^/]+))?$/.exec(path)
+  if (lend) return { name: 'lend', person: lend[1] ? decodeURIComponent(lend[1]) : undefined }
   const business = /^#\/(business|year)(?:\/(\d{4}))?$/.exec(path)
   if (business) {
     return {
@@ -155,7 +162,7 @@ export function Shell({ client, desk }: { client: LedgerClient; desk: Desk }) {
   const online = useSyncExternalStore(connection, () => navigator.onLine)
   const offline = !online || setup.fetchStatus === 'paused' || people.fetchStatus === 'paused'
   const error = setup.error ?? people.error
-  const unavailable = offline ? 'No connection' : error ? 'Could not load your books' : undefined
+  const unavailable = offline ? OFFLINE_FIRST : error ? LOAD_FAILED : undefined
 
   const unsent = waiting.length
   useEffect(() => {
@@ -184,6 +191,10 @@ export function Shell({ client, desk }: { client: LedgerClient; desk: Desk }) {
           {error ? 'Could not load.' : 'Loading…'}
         </p>
       )
+    }
+    if (page.name === 'items') return <ItemsPage client={client} people={people.data} />
+    if (page.name === 'lend') {
+      return <LendItem client={client} people={people.data} presetPerson={page.person} />
     }
     if (page.name === 'person') {
       return (

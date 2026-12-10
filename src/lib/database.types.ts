@@ -675,6 +675,7 @@ export type Database = {
           p_note?: string
           p_person_id: string
           p_person_name: string
+          p_person_phone?: string
           p_request_id?: string
           p_source_doc_ref?: string
         }

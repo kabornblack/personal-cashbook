@@ -12,6 +12,7 @@ import {
   type YearSummary,
 } from '../lib/reports.ts'
 import { Figure } from '../ui/Figure.tsx'
+import { useOpenItems } from './Items.tsx'
 import { Avatar } from '../ui/parts.tsx'
 import { useReadBetweenSaves, yearKey } from '../useRecordEntry.ts'
 
@@ -61,6 +62,8 @@ export function Home({
     (a, b) => Number(settled(a)) - Number(settled(b)) || recentFirst(a, b),
   )
   const open = people.filter((p) => !settled(p)).length
+  const items = useOpenItems(client)
+  const out = items.data?.length ?? 0
 
   return (
     <>
@@ -99,12 +102,32 @@ export function Home({
 
       <BusinessYear client={client} userId={userId} setup={setup} />
 
+      {out > 0 && (
+        <a
+          href="#/items"
+          data-testid="items-out"
+          className="mt-3 flex min-h-12 items-center justify-between rounded-card border border-line bg-surface px-5"
+        >
+          <span>
+            {out === 1 ? '1 item' : `${out} items`} lent out
+          </span>
+          <span aria-hidden="true" className="text-primary">
+            ›
+          </span>
+        </a>
+      )}
+
       <section aria-label="People" className="mt-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-semibold">People</h2>
-          <a href="#/opening" className="inline-flex min-h-11 items-center font-medium text-primary">
-            Add earlier debt
-          </a>
+          <div className="flex gap-4">
+            <a href="#/item/new" className="inline-flex min-h-11 items-center font-medium text-primary">
+              Lend an item
+            </a>
+            <a href="#/opening" className="inline-flex min-h-11 items-center font-medium text-primary">
+              Add earlier debt
+            </a>
+          </div>
         </div>
         {listed.length === 0 ? (
           <div className="mt-2">

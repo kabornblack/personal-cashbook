@@ -16,7 +16,8 @@ import { gzipSync } from 'node:zlib'
  * ordinary changes to the Add screen, not for a new dependency: raise it
  * deliberately, in a pull request that says why.
  */
-export const BUDGET_BYTES = 85_000
+// 85_000 to 85_200 on purpose: the first-launch copy (slice 15, BB), about 0.1 kB.
+export const BUDGET_BYTES = 85_200
 
 /** Never in the first load: they wait until the keypad can be tapped. */
 const LATER = [

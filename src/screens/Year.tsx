@@ -37,6 +37,7 @@ export function YearPage({
   const [exported, setExported] = useState<string[]>([])
   const [busy, setBusy] = useState<'csv' | 'pdf' | 'lock' | undefined>()
   const [error, setError] = useState<string>()
+  const [removing, setRemoving] = useState(false)
 
   if (!book) {
     return (
@@ -223,12 +224,46 @@ export function YearPage({
               or moved to a date on or before it.
             </p>
             <p className="mt-1 text-sm text-muted">{WHAT_LOCK_IS}</p>
-            {lockedThrough! > end ? null : (
+            {lockedThrough! > end ? null : removing ? (
+              <div
+                role="alertdialog"
+                aria-label="Remove the lock"
+                className="mt-3 rounded-card border border-negative bg-surface p-4"
+              >
+                <p className="text-sm font-medium">Remove the lock on {year}?</p>
+                <p className="mt-1 text-sm">
+                  Without the lock, entries dated in {year} can be added, changed or deleted again.
+                  That can make the book differ from the CSV or PDF you already exported for{' '}
+                  {year}. If you have given that export to anyone, or kept it as your record, keep
+                  the lock.
+                </p>
+                <div className="mt-3 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    className={`${button} bg-primary text-surface active:bg-deep`}
+                    disabled={busy !== undefined}
+                    onClick={() => setRemoving(false)}
+                  >
+                    Keep the lock
+                  </button>
+                  <button
+                    type="button"
+                    className={`${button} border border-negative text-negative`}
+                    disabled={busy !== undefined}
+                    onClick={() => {
+                      void setLock(null).then(() => setRemoving(false))
+                    }}
+                  >
+                    Remove the lock anyway
+                  </button>
+                </div>
+              </div>
+            ) : (
               <button
                 type="button"
                 className={`${button} mt-3 border border-line`}
                 disabled={busy !== undefined}
-                onClick={() => setLock(null)}
+                onClick={() => setRemoving(true)}
               >
                 Remove the lock
               </button>
