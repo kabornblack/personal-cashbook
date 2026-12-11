@@ -468,7 +468,7 @@ describe('an earlier debt for a new person', () => {
     const { state, client } = server()
     window.location.hash = '#/opening'
     const { person } = open(client)
-    await screen.findByTestId('second-row')
+    await waitFor(() => expect(screen.getByTestId('second-row')).toHaveProperty('disabled', false))
     await person.click(screen.getByRole('button', { name: '5' }))
     await person.click(screen.getByTestId('second-row'))
     const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
@@ -492,7 +492,7 @@ describe('an earlier debt for a new person', () => {
     state.writes = ['refuse']
     window.location.hash = '#/opening'
     const { person, queries } = open(client)
-    await screen.findByTestId('second-row')
+    await waitFor(() => expect(screen.getByTestId('second-row')).toHaveProperty('disabled', false))
     await person.click(screen.getByRole('button', { name: '5' }))
     await person.click(screen.getByTestId('second-row'))
     const sheet = within(screen.getByRole('dialog', { name: 'Who?' }))
