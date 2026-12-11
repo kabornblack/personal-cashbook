@@ -4,19 +4,8 @@
  * works out what an entry will do to the figures on screen. It never builds
  * postings: the database does that.
  */
-import {
-  formatMoney,
-  type LedgerClient,
-  recordOpeningBalanceForNewPerson,
-  recordPayment,
-  recordBorrow,
-  recordLend,
-  recordMoneyIn,
-  recordMoneyOut,
-  recordOpeningBalance,
-  recordRepayment,
-  type Replacement,
-} from './ledger/index.ts'
+import type { Replacement } from './ledger/index.ts'
+import { formatMoney } from './ledger/money.ts'
 import type { EntryDetail } from './history.ts'
 import {
   type Book,
@@ -223,6 +212,9 @@ export function effect(args: {
   const { shape, name = '', balanceMinor, amountMinor, repayment, currency, year } = args
   if (shape === 'in') return `Recorded as business income for ${year}`
   if (shape === 'out') return `Recorded as a business expense for ${year}`
+  // Every remaining sentence names the person: with no one chosen yet there is
+  // nothing true to say, so say what is missing instead of leaving a hole.
+  if (name.trim() === '') return 'Choose who'
   if (amountMinor === 0n) return standing(name, balanceMinor, currency)
   const after = balanceMinor + balanceChange({ shape, amountMinor, repayment })
   const money = (m: bigint) => formatMoney(m < 0n ? -m : m, currency)
@@ -260,61 +252,6 @@ export function describeDraft(draft: Draft): string {
       return `Earlier debt from ${name}`
     case 'owed_by_you':
       return `Earlier debt to ${name}`
-  }
-}
-
-/** Writes the entry through the ledger functions. Resolves to its id. */
-export function record(client: LedgerClient, draft: Draft): Promise<string> {
-  const facts = {
-    bookId: draft.book.id,
-    amountMinor: draft.amountMinor,
-    currency: draft.currency,
-    date: draft.date,
-    description: describeDraft(draft),
-    note: draft.note.trim() || undefined,
-    requestId: draft.requestId,
-  }
-  if (draft.shape === 'owed_to_you' || draft.shape === 'owed_by_you') {
-    if (draft.createsPerson) {
-      return recordOpeningBalanceForNewPerson(client, {
-        ...facts,
-        counterpartyId: draft.person!.id,
-        personId: draft.person!.id,
-        personName: draft.person!.name,
-        personPhone: draft.personPhone,
-        direction: draft.shape,
-      })
-    }
-    return recordOpeningBalance(client, {
-      ...facts,
-      counterpartyId: draft.person!.id,
-      direction: draft.shape,
-    })
-  }
-  const paid = { ...facts, accountId: draft.accountId! }
-  if (draft.payment) {
-    return recordPayment(client, {
-      ...paid,
-      counterpartyId: draft.person!.id,
-      direction: draft.payment,
-    })
-  }
-  // Left over from before the database decided: an entry already saved this way.
-  switch (draft.shape) {
-    case 'in':
-      return recordMoneyIn(client, { ...paid, categoryId: draft.category!.id })
-    case 'out':
-      return recordMoneyOut(client, { ...paid, categoryId: draft.category!.id })
-    case 'lent':
-      return recordLend(client, { ...paid, counterpartyId: draft.person!.id })
-    case 'borrow':
-      return recordBorrow(client, { ...paid, counterpartyId: draft.person!.id })
-    case 'repaid':
-      return recordRepayment(client, {
-        ...paid,
-        counterpartyId: draft.person!.id,
-        direction: draft.repayment!,
-      })
   }
 }
 

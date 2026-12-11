@@ -71,3 +71,37 @@ describe('effect', () => {
     expect(say('lent', 5000n, 0n)).toBe(`Tom owes you ${eur(5000n)}`)
   })
 })
+
+describe('the sentence under the amount, with no one chosen', () => {
+  const none = (shape: Parameters<typeof effect>[0]['shape'], balanceMinor: bigint, amountMinor: bigint, repayment?: 'in' | 'out') =>
+    effect({ shape, balanceMinor, amountMinor, repayment, currency: 'EUR', year: 2026 })
+
+  it('never leaves a hole where the name goes', () => {
+    for (const shape of ['lent', 'borrow', 'repaid', 'owed_to_you', 'owed_by_you'] as const) {
+      for (const balance of [0n, 5000n, -5000n]) {
+        for (const amount of [0n, 1000n, 5000n, 9000n]) {
+          for (const repayment of [undefined, 'in', 'out'] as const) {
+            const said = none(shape, balance, amount, repayment)
+            expect(said, `${shape} ${balance} ${amount} ${repayment}`).toBe('Choose who')
+          }
+        }
+      }
+    }
+  })
+
+  it('names the person in every branch once one is chosen', () => {
+    const named = (shape: Parameters<typeof effect>[0]['shape'], balanceMinor: bigint, amountMinor: bigint, repayment?: 'in' | 'out') =>
+      effect({ shape, name: 'Tom', balanceMinor, amountMinor, repayment, currency: 'EUR', year: 2026 })
+    for (const shape of ['lent', 'borrow', 'repaid', 'owed_to_you', 'owed_by_you'] as const) {
+      for (const balance of [0n, 5000n, -5000n]) {
+        for (const amount of [0n, 1000n, 5000n, 9000n]) {
+          for (const repayment of [undefined, 'in', 'out'] as const) {
+            const said = named(shape, balance, amount, repayment)
+            expect(said).toContain('Tom')
+            expect(said).not.toMatch(/ {2}|  $|\bYou and \b(?=will|are)/)
+          }
+        }
+      }
+    }
+  })
+})

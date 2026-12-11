@@ -101,6 +101,36 @@ export async function fetchBusinessEntries(
   return rows
 }
 
+export const recentKey = ['recent'] as const
+
+/**
+ * The latest entries across both books, in the order they were recorded, newest
+ * first. The sign is the direction of the money for you: in is positive, out
+ * negative. An entry that moved no money (an earlier debt, a write-off) has no
+ * direction and writes its amount plainly.
+ */
+export async function fetchRecentEntries(client: LedgerClient, limit = 8): Promise<EntryRow[]> {
+  const { data, error } = await client
+    .from('entries')
+    .select(
+      `${ENTRY_COLUMNS}, postings(amount_minor::text, currency, accounts(kind, system_key, counterparty_id))`,
+    )
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return data.map((e) => {
+    const money = e.postings.find((p) => p.accounts?.system_key === 'default')
+    const debit = e.postings.find((p) => !p.amount_minor!.startsWith('-')) ?? e.postings[0]
+    const currency = (money ?? debit)?.currency ?? 'EUR'
+    return {
+      ...base(e),
+      currency,
+      effectMinor: money ? BigInt(money.amount_minor!) : 0n,
+      shownMinor: money ? BigInt(money.amount_minor!) : BigInt(debit?.amount_minor ?? '0'),
+    }
+  })
+}
+
 export interface EntryDetail extends EntryRow {
   bookId: string
   bookKind: Book['kind']

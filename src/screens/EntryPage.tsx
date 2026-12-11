@@ -19,7 +19,7 @@ export const entryKey = (id: string) => ['entry', id] as const
  * mistake had never been fixed. The figures are read again at once.
  */
 export async function afterCorrection(cache: QueryClient) {
-  for (const key of ['statement', 'business', 'entry']) cache.removeQueries({ queryKey: [key] })
+  for (const key of ['statement', 'business', 'entry', 'recent']) cache.removeQueries({ queryKey: [key] })
   await cache.invalidateQueries()
 }
 

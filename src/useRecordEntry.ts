@@ -21,10 +21,10 @@ import {
   newcomer,
   personOfDraft,
   type Queued,
-  record,
   yearOf,
 } from './lib/entry.ts'
 import type { Inbox } from './lib/inbox.ts'
+import { record } from './lib/record.ts'
 import { addPerson, isTransient, type LedgerClient } from './lib/ledger/index.ts'
 import type { Person, YearSummary } from './lib/reports.ts'
 
@@ -178,6 +178,7 @@ export function useRecordEntry(
         // The statement and the business list change with every entry too.
         void cache.invalidateQueries({ queryKey: ['statement'] })
         void cache.invalidateQueries({ queryKey: ['business'] })
+        void cache.invalidateQueries({ queryKey: ['recent'] })
       }
     },
   })

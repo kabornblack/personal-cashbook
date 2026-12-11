@@ -661,6 +661,22 @@ BB. FIRST LAUNCH. With nothing cached, Save reads "Setting up your books…" (th
 BC. REMOVING A LOCK is a second, deliberate step that says it allows changes to
    figures already exported; "Keep the lock" is the first button.
 
+## Slice 16 decisions
+
+BD. WHAT YOU CAN SEE AFTER RECORDING. Home lists Recent: the latest entries of both
+   books in the order they were recorded, each with its own entry date; the amount
+   is toned by the direction of the money for the user (in green, out clay) and an
+   entry that moved no money (earlier debt, write-off) is muted with no sign. Every
+   list row (Recent, statement, business book) has the entry's date and number in a
+   column of their own. People rows on Home carry an arrow. The Who list opens from
+   the Who label or Other: everyone, searchable, each with where they stand, the
+   three most recent pinned under "Recent". The sentence under the amount never has
+   a hole: with no one chosen it says "Choose who".
+
+BE. record() lives in src/lib/record.ts, not entry.ts: only the sender needs the
+   ledger write functions, and entry.ts is on the first-paint path (AO, AP). The
+   budget is back at 85,000 bytes.
+
 ## Before any deploy
 Hosted has migrations through 0020 (0020 applied 2026-12-11; scripts/schema-check.ts
 clean, 430 facts). A new migration reaches it with `npm run hosted:push`, which runs the schema

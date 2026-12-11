@@ -45,6 +45,9 @@ const remembered = (key: string) => {
   }
 }
 
+/** For a balance of less than, exactly, or more than nothing. */
+const TONES = ['text-negative', undefined, 'text-positive']
+
 export function AddEntry({
   setup,
   people,
@@ -147,6 +150,10 @@ export function AddEntry({
   const shared = (p: Person) =>
     choosable.filter((q) => q.name.toLowerCase() === p.name.toLowerCase()).length > 1
   const latest = recent.filter((p) => p.lastActivity).slice(0, 3)
+  const everyone = [
+    ...latest,
+    ...choosable.filter((p) => !latest.includes(p)).sort((a, b) => a.name.localeCompare(b.name)),
+  ]
   const chips = person && !latest.includes(person) ? [person, ...latest.slice(0, 2)] : latest
 
   const direction = shape === 'in' ? 'income' : 'expense'
@@ -374,15 +381,19 @@ export function AddEntry({
 
       {info.needs === 'person' && chips.length > 0 ? (
         <div className="min-h-16 rounded-card border border-line bg-surface px-3 py-1.5">
-          <p className="flex justify-between gap-2 text-xs">
-            <span className="text-muted">Who</span>
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="flex min-h-8 w-full items-center justify-between gap-2 text-left text-xs"
+          >
+            <span className="text-muted">Who: see all ›</span>
             {person && balance !== 0n && (
               <span className={balance > 0n ? 'text-positive' : 'text-negative'}>
                 {balance > 0n ? 'owes you ' : 'you owe '}
                 {formatMoney(balance > 0n ? balance : -balance, currency)}
               </span>
             )}
-          </p>
+          </button>
           <div role="group" aria-label="Recent people" className="mt-1 flex gap-1.5">
             {chips.map((p) => (
               <button
@@ -515,7 +526,14 @@ export function AddEntry({
         <Picker
           title="Who?"
           avatars
-          choices={recent.map((p) => ({ id: p.counterpartyId, name: p.name, detail: detail(p) }))}
+          choices={everyone.map((p) => ({
+            id: p.counterpartyId,
+            name: p.name,
+            detail: detail(p),
+            tone: TONES[Math.sign(Number(balanceIn(p, currency))) + 1],
+          }))}
+          // The people dealt with lately stay at the top: the common case is one tap.
+          pinned={latest.length}
           onPick={(id) => {
             setPersonId(id)
             setPicking(false)

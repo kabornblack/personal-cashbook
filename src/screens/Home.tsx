@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { fetchRecentEntries, recentKey } from '../lib/history.ts'
 import { dayLabel, isoDate } from '../lib/dates.ts'
 import { balanceIn, yearOf } from '../lib/entry.ts'
 import { formatMoney, type LedgerClient } from '../lib/ledger/index.ts'
@@ -11,6 +12,7 @@ import {
   type Setup,
   type YearSummary,
 } from '../lib/reports.ts'
+import { EntryRows } from '../ui/EntryRows.tsx'
 import { Figure } from '../ui/Figure.tsx'
 import { useOpenItems } from './Items.tsx'
 import { Avatar } from '../ui/parts.tsx'
@@ -63,6 +65,12 @@ export function Home({
   )
   const open = people.filter((p) => !settled(p)).length
   const items = useOpenItems(client)
+  const between = useReadBetweenSaves()
+  const recent = useQuery({
+    queryKey: recentKey,
+    queryFn: () => fetchRecentEntries(client),
+    enabled: (query) => between(query),
+  })
   const out = items.data?.length ?? 0
 
   return (
@@ -117,6 +125,13 @@ export function Home({
         </a>
       )}
 
+      {recent.data && recent.data.length > 0 && (
+        <section aria-label="Recent" className="mt-5">
+          <h2 className="font-display text-xl font-semibold">Recent</h2>
+          <EntryRows rows={recent.data} among={recent.data} from="#/" />
+        </section>
+      )}
+
       <section aria-label="People" className="mt-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-semibold">People</h2>
@@ -161,7 +176,7 @@ function PersonRow({ person }: { person: Person }) {
     <li data-testid={`person-${person.name}`}>
       <a
         href={`#/person/${person.counterpartyId}`}
-        className="flex min-h-16 items-center gap-3 py-2"
+        className="flex min-h-16 items-center gap-3 py-2 active:bg-tint"
       >
       <Avatar name={person.name} quiet={quiet} />
       <div className="min-w-0 flex-1">
@@ -192,6 +207,10 @@ function PersonRow({ person }: { person: Person }) {
           )
         })}
       </div>
+      {/* It opens their statement; the arrow says so. */}
+      <span aria-hidden="true" className="text-xl text-muted">
+        ›
+      </span>
       </a>
     </li>
   )

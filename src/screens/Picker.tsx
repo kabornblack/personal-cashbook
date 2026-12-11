@@ -9,12 +9,15 @@ export interface Choice {
   name: string
   /** What tells two people of one name apart. */
   detail?: string
+  /** The colour class of the detail: they owe you, you owe them, or neither. */
+  tone?: string
 }
 
 export function Picker({
   title,
   choices,
   avatars = false,
+  pinned = 0,
   onPick,
   onClose,
   onCreate,
@@ -22,6 +25,8 @@ export function Picker({
   title: string
   choices: Choice[]
   avatars?: boolean
+  /** How many choices at the front are recent ones, shown first until the user types. */
+  pinned?: number
   onPick: (id: string) => void
   onClose: () => void
   /** When given, a name can be added. If the list has it already, the user is asked. */
@@ -33,9 +38,6 @@ export function Picker({
   const wanted = typed.trim().toLowerCase()
   const shown = choices.filter((c) => c.name.toLowerCase().includes(wanted))
   const same = choices.filter((c) => c.name.toLowerCase() === wanted)
-  // Names that appear twice in the list, which need their detail beside them.
-  const shared = (c: Choice) =>
-    choices.filter((o) => o.name.toLowerCase() === c.name.toLowerCase()).length > 1
   const [asking, setAsking] = useState(false)
 
   useEffect(() => {
@@ -80,6 +82,7 @@ export function Picker({
                 autoCapitalize="words"
                 autoComplete="off"
                 enterKeyHint="done"
+                placeholder="Search or add"
               />
             </label>
             <label className="mt-2 block text-sm text-muted">
@@ -135,25 +138,37 @@ export function Picker({
             )}
           </form>
         )}
-        <ul className="mt-3 divide-y divide-line">
-          {shown.map((choice) => (
-            <li key={choice.id}>
+        {(() => {
+          const row = (c: Choice) => (
+            <li key={c.id}>
               <button
                 type="button"
-                className="flex min-h-14 w-full items-center gap-3 py-2 text-left"
-                onClick={() => onPick(choice.id)}
+                className="flex min-h-14 w-full items-center gap-3 py-2 text-left active:bg-tint"
+                onClick={() => onPick(c.id)}
               >
-                {avatars && <Avatar name={choice.name} />}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{choice.name}</span>
-                  {choice.detail && shared(choice) && (
-                    <span className="block truncate text-sm text-muted">{choice.detail}</span>
-                  )}
+                {avatars && <Avatar name={c.name} />}
+                <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                {/* Where they stand, for everyone: it also tells two of one name apart. */}
+                <span className={`shrink-0 text-sm ${c.tone ?? 'text-muted'}`}>
+                  {c.detail}
                 </span>
               </button>
             </li>
-          ))}
-        </ul>
+          )
+          // The first `pinned` choices are the recent ones, so what is shown is
+          // just the list, with a heading where each part starts.
+          const lead = wanted ? 0 : pinned
+          const title = (t: string) => <li className="pt-3 pb-1 text-sm text-muted">{t}</li>
+          return (
+            <ul className="mt-3 divide-y divide-line">
+              {shown.map((c, i) => [
+                lead > 0 && i === 0 && title('Recent'),
+                lead > 0 && i === lead && title('Everyone else'),
+                row(c),
+              ])}
+            </ul>
+          )
+        })()}
         {choices.length === 0 && onCreate && (
           <p className="mt-3 text-muted">No one yet. Type a name to add them.</p>
         )}

@@ -26,6 +26,8 @@ export interface EntryRow {
    * means they owe you more), or the business's net (positive means money in).
    */
   effectMinor: bigint
+  /** What the row writes as its amount, when that is not the effect (Recent). */
+  shownMinor?: bigint
   /** The category, for business entries. */
   category?: string
 }

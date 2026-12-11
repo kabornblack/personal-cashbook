@@ -4,8 +4,9 @@ import { dayLabel } from '../lib/dates.ts'
 import { formatMoney } from '../lib/ledger/money.ts'
 import { balanceWords, type EntryRow, isCancelled, standing, type StatementRow } from '../lib/statement.ts'
 
-const signed = (minor: bigint, currency: string) =>
-  `${minor > 0n ? '+' : ''}${formatMoney(minor, currency)}`
+/** A plus only where the entry raised the figure; `shown` is what is written. */
+const signed = (effect: bigint, shown: bigint, currency: string) =>
+  `${effect > 0n ? '+' : ''}${formatMoney(shown, currency)}`
 
 export function EntryRows({
   rows,
@@ -32,21 +33,23 @@ export function EntryRows({
           <li key={row.id} data-testid={`entry-${row.number}`}>
             <a
               href={`#/entry/${row.id}?from=${encodeURIComponent(from)}`}
-              className="flex min-h-16 items-center gap-3 py-2"
+              className="flex min-h-16 items-center gap-3 py-2 active:bg-tint"
             >
+              {/* Its own date and number, always in the same place. */}
+              <div className="w-14 shrink-0 text-xs leading-tight" data-testid={`date-${row.number}`}>
+                <p className="font-medium text-ink">{dayLabel(row.date)}</p>
+                <p className="text-muted">entry {row.number}</p>
+              </div>
               <div className="min-w-0 flex-1">
                 <p className={`truncate font-medium ${cancelled ? 'text-muted' : ''}`}>
                   {row.description}
                 </p>
-                <p className="truncate text-sm text-muted">
-                  {dayLabel(row.date)} · entry {row.number}
-                  {row.category ? ` · ${row.category}` : ''}
-                </p>
+                {row.category && <p className="truncate text-sm text-muted">{row.category}</p>}
                 {note && <p className="truncate text-sm text-muted">{note}</p>}
               </div>
               <div className="text-right">
                 <p className={`text-lg font-medium ${cancelled ? 'text-muted' : tone}`}>
-                  {signed(row.effectMinor, row.currency)}
+                  {signed(row.effectMinor, row.shownMinor ?? row.effectMinor, row.currency)}
                 </p>
                 {running && 'balanceAfterMinor' in row && (
                   <p className="text-xs text-muted">
