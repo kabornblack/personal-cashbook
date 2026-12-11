@@ -11,6 +11,7 @@ import {
   bookKindOf,
   bookOfKind,
   CHOICES,
+  choiceLabel,
   type Choice,
   choiceOf,
   type Draft,
@@ -357,7 +358,7 @@ export function AddEntry({
               selection === id ? 'border-primary bg-primary text-surface' : 'border-line bg-surface'
             }`}
           >
-            {opening ? SHAPES[id as OpeningShape].label : CHOICES[id as Choice].label}
+            {opening ? SHAPES[id as OpeningShape].label : choiceLabel(id as Choice, balance)}
           </button>
         ))}
       </div>

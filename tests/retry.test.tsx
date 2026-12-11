@@ -255,7 +255,7 @@ describe('figures while a save is on its way', () => {
     state.writes = ['down']
     await person.click(screen.getByRole('link', { name: 'Add entry' }))
     await person.click(screen.getByRole('button', { name: 'Business' }))
-    await person.click(screen.getByRole('button', { name: 'I got paid' }))
+    await person.click(screen.getByRole('button', { name: 'Income' }))
     const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
     await person.click(pad.getByRole('button', { name: '8' }))
     await person.click(saveButton())
@@ -312,11 +312,11 @@ describe('opening the app again', () => {
   }, 20_000)
 })
 
-describe('"They paid me" when nothing is owed', () => {
+describe('"They lent me" when nothing is owed', () => {
   it('is a borrow, and says so in words', async () => {
     const { client } = server()
     const { person } = await openAdd(client)
-    await person.click(screen.getByRole('button', { name: 'They paid me' }))
+    await person.click(screen.getByRole('button', { name: 'They lent me' }))
     await person.click(chips().getByRole('button', { name: 'Bo' }))
     const pad = within(screen.getByRole('group', { name: 'Amount keypad' }))
     await person.click(pad.getByRole('button', { name: '5' }))
@@ -445,7 +445,7 @@ describe('which way the money moved', () => {
     // The screen believes Tom owes €10 and predicts a repayment; Bo owes nothing and
     // it predicts a borrowing. Either way the server is told only the direction.
     const { state, client } = server()
-    await pay(client, 'They paid me', 'Tom')
+    await pay(client, 'They lent me', 'Tom')
     await waitFor(() => expect(state.sent.map((s) => s.what)).toEqual(['rpc/record_payment']))
     expect(state.sent[0]!.body).toMatchObject({
       p_direction: 'from_them',
@@ -455,9 +455,9 @@ describe('which way the money moved', () => {
     expect(state.sent[0]!.body).not.toHaveProperty('p_description')
   })
 
-  it('says to_them for "I paid them", whoever owes whom', async () => {
+  it('says to_them for the first choice, whoever owes whom', async () => {
     const { state, client } = server()
-    await pay(client, 'I paid them', 'Ann')
+    await pay(client, 'I lent them', 'Ann')
     await waitFor(() => expect(state.sent.map((s) => s.what)).toEqual(['rpc/record_payment']))
     expect(state.sent[0]!.body).toMatchObject({ p_direction: 'to_them', p_counterparty_id: 'ann' })
   })

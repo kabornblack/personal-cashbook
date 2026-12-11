@@ -76,8 +76,8 @@ async function keys(person: Person, typed: string) {
 const shape = (person: Person, name: string) =>
   person.click(screen.getByRole('button', { name, pressed: false }))
 
-/** Switches between Someone and Business, if it is not already there. */
-async function side(person: Person, name: 'Someone' | 'Business') {
+/** Switches between Personal and Business, if it is not already there. */
+async function side(person: Person, name: 'Personal' | 'Business') {
   const button = screen.getByRole('button', { name })
   if (button.getAttribute('aria-pressed') !== 'true') await person.click(button)
 }
@@ -141,10 +141,10 @@ describe('every shape, through the screen', () => {
       return (await written(user, count))[count - 1]!
     }
 
-    // "I paid them" is already selected when the screen opens.
+    // With no one chosen, the first choice ("I lent them") is selected when the screen opens.
     expect(
       await add(1, `Save — Tom owes you ${eur(50_000n)}`, async () => {
-        expect(screen.getByRole('button', { name: 'I paid them', pressed: true })).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'I lent them', pressed: true })).toBeTruthy()
         await keys(person, '500')
         await who(person, 'Tom')
       }),
@@ -158,7 +158,7 @@ describe('every shape, through the screen', () => {
     // Repaid goes whichever way the debt does: here, towards you.
     expect(
       await add(2, `Save — Tom owes you ${eur(30_000n)}`, async () => {
-        await shape(person, 'They paid me')
+        await shape(person, 'They lent me')
         await keys(person, '200')
         await who(person, 'Tom')
         expect(screen.getByText(`This pays off ${eur(20_000n)} of what Tom owes you, leaving ${eur(30_000n)}`)).toBeTruthy()
@@ -171,7 +171,7 @@ describe('every shape, through the screen', () => {
 
     expect(
       await add(3, `Save — you owe Ann ${eur(1_250n)}`, async () => {
-        await shape(person, 'They paid me')
+        await shape(person, 'They lent me')
         await keys(person, '12.5')
         await who(person, 'Ann')
         await person.click(screen.getByRole('button', { name: 'Add a note' }))
@@ -200,7 +200,7 @@ describe('every shape, through the screen', () => {
     expect(
       await add(5, `Save — ${eur(8_000n)} in, Sales`, async () => {
         await side(person, 'Business')
-        expect(screen.getByRole('button', { name: 'I got paid', pressed: true })).toBeTruthy()
+        expect(screen.getByRole('button', { name: 'Income', pressed: true })).toBeTruthy()
         expect(
           screen.getByText(`Recorded as business income for ${new Date().getFullYear()}`),
         ).toBeTruthy()
@@ -216,7 +216,7 @@ describe('every shape, through the screen', () => {
     expect(
       await add(6, `Save — ${eur(2_005n)} out, Materials`, async () => {
         await side(person, 'Business')
-        await shape(person, 'I spent')
+        await shape(person, 'Expenses')
         await keys(person, '20.05')
         await person.click(screen.getByTestId('second-row'))
         await person.click(screen.getByRole('button', { name: 'Materials' }))
@@ -240,7 +240,7 @@ describe('every shape, through the screen', () => {
     await go(person, 'Add entry')
     // It also opens on the side used last.
     expect(screen.getByRole('button', { name: 'Business', pressed: true })).toBeTruthy()
-    await shape(person, 'I spent')
+    await shape(person, 'Expenses')
     expect(screen.getByTestId('second-row').textContent).toContain('Materials')
   })
 
@@ -425,7 +425,7 @@ describe('people on Home', () => {
     await person.click(saveButton())
     await written(user, 1)
     await go(person, 'Add entry')
-    await shape(person, 'They paid me')
+    await shape(person, 'They lent me')
     await keys(person, '5')
     await who(person, 'Tom')
     await waitFor(() => expect(saveButton().textContent).toBe('Save — you and Tom are square'))

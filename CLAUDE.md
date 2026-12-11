@@ -677,6 +677,14 @@ BE. record() lives in src/lib/record.ts, not entry.ts: only the sender needs the
    ledger write functions, and entry.ts is on the first-paint path (AO, AP). The
    budget is back at 85,000 bytes.
 
+BF. LABELS ON ADD ENTRY (wording over AT's). The sides read "Personal" | "Business";
+   Business choices "Income" | "Expenses". The two personal buttons follow the
+   balance this device holds for the chosen person (choiceLabel in src/lib/entry.ts):
+   settled or no one chosen "I lent them" / "They lent me"; they owe you "I lent
+   them" / "They paid me back"; you owe them "I paid them back" / "They lent me".
+   They are wording only. The server still decides the kind from the true balance
+   (AV), so a stale label cannot change what is recorded (tests/labels.test.tsx).
+
 ## Before any deploy
 Hosted has migrations through 0020 (0020 applied 2026-12-11; scripts/schema-check.ts
 clean, 430 facts). A new migration reaches it with `npm run hosted:push`, which runs the schema

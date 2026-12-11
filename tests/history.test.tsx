@@ -82,9 +82,9 @@ describe('a person’s page', () => {
     expect(screen.getByRole('link', { name: 'Text message' }).getAttribute('href')).toMatch(/^sms:/)
 
     await person.click(screen.getByRole('link', { name: 'Record a payment' }))
-    // Add, with Tom chosen and the Someone side: he owes you, so "They paid me".
-    await screen.findByRole('button', { name: 'They paid me', pressed: true })
-    expect(screen.getByRole('button', { name: 'Someone', pressed: true })).toBeTruthy()
+    // Add, with Tom chosen and the Personal side: he owes you, so "They paid me back".
+    await screen.findByRole('button', { name: 'They paid me back', pressed: true })
+    expect(screen.getByRole('button', { name: 'Personal', pressed: true })).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Tom', pressed: true })).toBeTruthy()
   })
 

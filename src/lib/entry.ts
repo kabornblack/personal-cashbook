@@ -48,15 +48,34 @@ export type Side = 'someone' | 'business'
 export type Choice = 'paid_them' | 'paid_me' | 'got_paid' | 'spent'
 
 export const SIDES: Record<Side, { label: string; choices: readonly Choice[] }> = {
-  someone: { label: 'Someone', choices: ['paid_them', 'paid_me'] },
+  someone: { label: 'Personal', choices: ['paid_them', 'paid_me'] },
   business: { label: 'Business', choices: ['got_paid', 'spent'] },
 }
 
-export const CHOICES: Record<Choice, { label: string; side: Side }> = {
-  paid_them: { label: 'I paid them', side: 'someone' },
-  paid_me: { label: 'They paid me', side: 'someone' },
-  got_paid: { label: 'I got paid', side: 'business' },
-  spent: { label: 'I spent', side: 'business' },
+export const CHOICES: Record<Choice, { side: Side }> = {
+  paid_them: { side: 'someone' },
+  paid_me: { side: 'someone' },
+  got_paid: { side: 'business' },
+  spent: { side: 'business' },
+}
+
+/**
+ * The words on a choice's button. Wording only: from the balance this device
+ * holds for the person, so it can be stale, and it never decides what is
+ * recorded. The database does that from the true balance (see record_payment).
+ * `balanceMinor` is what they owe you; 0 when settled or no one is chosen.
+ */
+export function choiceLabel(choice: Choice, balanceMinor: bigint): string {
+  switch (choice) {
+    case 'paid_them':
+      return balanceMinor < 0n ? 'I paid them back' : 'I lent them'
+    case 'paid_me':
+      return balanceMinor > 0n ? 'They paid me back' : 'They lent me'
+    case 'got_paid':
+      return 'Income'
+    case 'spent':
+      return 'Expenses'
+  }
 }
 
 /** The user's side decides the book; nothing else does. Earlier debts are personal. */
