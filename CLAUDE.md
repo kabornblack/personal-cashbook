@@ -646,7 +646,9 @@ BA. LENT ITEMS. Valuables that are not money (#/items, #/item/new[/personId]). T
    live in lent_items only: no amount, no postings, never in a balance, year figure,
    entry or export (tests/items.test.tsx proves the snapshot is unchanged). Written
    directly with the privileges of Z, through src/lib/items.ts, not the ledger layer,
-   and they need a connection (not queued). Home shows "N items lent out" only when
+   and they need a connection (not queued). KNOWN GAP, NOT A BUG: lending a drill in
+   person is exactly when there may be no signal, so an item recorded offline fails
+   and is not kept on the device. Queue it like entries (AN) when this is revisited. Home shows "N items lent out" only when
    something is out. A person's page lists their open items under the statement.
    Returned sets returned_on to today; Lost asks first. Returned and lost items are
    kept but not listed.
@@ -660,7 +662,7 @@ BC. REMOVING A LOCK is a second, deliberate step that says it allows changes to
    figures already exported; "Keep the lock" is the first button.
 
 ## Before any deploy
-Hosted has migrations through 0019 (applied 2026-12-10; scripts/schema-check.ts
-clean). Migration 0020 exists locally and is NOT yet on hosted. A new migration reaches it with `npm run hosted:push`, which runs the schema
+Hosted has migrations through 0020 (0020 applied 2026-12-11; scripts/schema-check.ts
+clean, 430 facts). A new migration reaches it with `npm run hosted:push`, which runs the schema
 check afterwards. The order of the rest of the pass is in the README, "The order,
 in one pass".
