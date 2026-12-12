@@ -622,8 +622,8 @@ AW. LISTS, AND FIXING A MISTAKE. A person's page (#/person/<id>) states the posi
 
 AX. CI IS THE ONLY DEPLOY PATH. vercel.json turns off Git-triggered deploys. The
    `deploy` job in .github/workflows/ci.yml needs the `test` job and runs only on a
-   push to main, using the repository secret VERCEL_TOKEN. Without the secret it
-   warns "Not deployed" and does not fail.
+   push to main, using the repository secret VERCEL_TOKEN. Without the secret the job
+   FAILS: a warning on a green job was read as a successful deploy (slice 17).
 
 AY. PHONE NUMBERS are optional everywhere. cleanPhone (src/lib/phone.ts) requires a
    country code (+ or 00) and stores +digits. A reminder with a phone opens that

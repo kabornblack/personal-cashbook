@@ -63,21 +63,22 @@ jobs:
       VERCEL_PROJECT_ID: prj_CKbYTzCwOzCvwRcDSLsuE3ifQZqF
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
-      - if: ${{ env.VERCEL_TOKEN == '' }}
+      # Fails, never just warns: a green job that deployed nothing was read as a
+      # deploy, and production sat on old code.
+      - name: Require the Vercel token
         run: |
-          echo "::warning title=Not deployed::The tests passed, but the VERCEL_TOKEN secret is not set, so nothing was deployed. Add it under Settings, Secrets and variables, Actions, then re-run this job."
-          echo "Not deployed: VERCEL_TOKEN is not set." >> "$GITHUB_STEP_SUMMARY"
-      - if: ${{ env.VERCEL_TOKEN != '' }}
-        uses: actions/checkout@v7
-      - if: ${{ env.VERCEL_TOKEN != '' }}
-        uses: actions/setup-node@v7
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error title=Not deployed::VERCEL_TOKEN is empty, so nothing was deployed. It must be a repository secret with exactly that name (Settings, Secrets and variables, Actions, Secrets)."
+            echo "Not deployed: VERCEL_TOKEN is empty." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - if: ${{ env.VERCEL_TOKEN != '' }}
-        run: npx --yes vercel@53.0.1 deploy --prod --yes --build-env VITE_BUILD_SHA="$GITHUB_SHA" --token "$VERCEL_TOKEN"
+      - run: npx --yes vercel@53.0.1 deploy --prod --yes --build-env VITE_BUILD_SHA="$GITHUB_SHA" --token "$VERCEL_TOKEN"
       # A deploy that reports success is not proof: ask production what it serves.
-      - if: ${{ env.VERCEL_TOKEN != '' }}
-        name: Check production serves this commit
+      - name: Check production serves this commit
         run: |
           want="${GITHUB_SHA:0:7}"
           for i in $(seq 1 20); do

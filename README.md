@@ -358,4 +358,4 @@ edge runtime is unused and segfaulted on the machine this was built on.
 
 ## Deploying
 
-Vercel's own Git deploys are off (`vercel.json`). The `deploy` job in CI deploys to production after the tests pass, using the GitHub Actions secret `VERCEL_TOKEN`. Until it is set the job only warns "Not deployed".
+Vercel's own Git deploys are off (`vercel.json`). The `deploy` job in CI deploys to production after the tests pass, using the GitHub Actions secret `VERCEL_TOKEN`. Without it the job fails and nothing is deployed.
