@@ -685,6 +685,20 @@ BF. LABELS ON ADD ENTRY (wording over AT's). The sides read "Personal" | "Busine
    They are wording only. The server still decides the kind from the true balance
    (AV), so a stale label cannot change what is recorded (tests/labels.test.tsx).
 
+## Slice 17 decisions
+
+BG. NEVER SILENTLY STALE. The service worker installs a new version in the
+   background and takes over at once (autoUpdate), so the next launch is new. A page
+   already open says "A new version is ready" with Update and Later
+   (src/lib/update.ts, started in main.tsx; src/ui/UpdateNotice.tsx). It asks for
+   updates on load, each time the app comes back into view and hourly, because a
+   home-screen app is often resumed rather than reopened. It never reloads by itself:
+   that would lose a half-typed entry.
+
+BH. BUILD IDENTIFIER. Settings shows "Version <commit>, built <time>". The same is
+   served at /version.json, not precached. After deploying, CI asks production for it
+   and fails unless it names the commit just pushed.
+
 ## Before any deploy
 Hosted has migrations through 0020 (0020 applied 2026-12-11; scripts/schema-check.ts
 clean, 430 facts). A new migration reaches it with `npm run hosted:push`, which runs the schema

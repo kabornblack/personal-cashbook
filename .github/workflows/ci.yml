@@ -74,4 +74,20 @@ jobs:
         with:
           node-version: 24
       - if: ${{ env.VERCEL_TOKEN != '' }}
-        run: npx --yes vercel@53.0.1 deploy --prod --yes --token "$VERCEL_TOKEN"
+        run: npx --yes vercel@53.0.1 deploy --prod --yes --build-env VITE_BUILD_SHA="$GITHUB_SHA" --token "$VERCEL_TOKEN"
+      # A deploy that reports success is not proof: ask production what it serves.
+      - if: ${{ env.VERCEL_TOKEN != '' }}
+        name: Check production serves this commit
+        run: |
+          want="${GITHUB_SHA:0:7}"
+          for i in $(seq 1 20); do
+            got=$(curl -fsS "https://cashbook-blue-sigma.vercel.app/version.json?run=$GITHUB_RUN_ID-$i" || true)
+            case "$got" in
+              *"\"sha\":\"$want\""*)
+                echo "Live in production: $want" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+            esac
+            sleep 6
+          done
+          echo "::error::Production is not serving $want. It answered: $got"
+          exit 1

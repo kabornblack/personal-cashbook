@@ -1,4 +1,5 @@
 // A placeholder: settings are a later slice. Signing out has to live somewhere.
+import { buildLabel } from '../lib/build.ts'
 import type { LedgerClient } from '../lib/ledger/index.ts'
 
 export function Settings({ client }: { client: LedgerClient }) {
@@ -18,6 +19,9 @@ export function Settings({ client }: { client: LedgerClient }) {
       >
         Sign out
       </button>
+      <p className="mt-8 text-center text-xs text-muted" data-testid="version">
+        Version {buildLabel()}
+      </p>
     </main>
   )
 }

@@ -10,12 +10,14 @@ import { ACCOUNT_GONE, dropDeletedAccount } from './lib/signIn.ts'
 import { supabase } from './lib/supabase.ts'
 import { Shell } from './Shell.tsx'
 import { SignIn } from './SignIn.tsx'
+import { UpdateNotice } from './ui/UpdateNotice.tsx'
 
 export default function App({ desk }: { desk: Desk }) {
   const [queryClient] = useState(() => new QueryClient())
   return (
     <QueryClientProvider client={queryClient}>
       <SignedInOrNot desk={desk} />
+      <UpdateNotice />
     </QueryClientProvider>
   )
 }

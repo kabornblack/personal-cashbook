@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 import { gzipSync } from 'node:zlib'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -45,12 +46,39 @@ const composition = (): Plugin => ({
   },
 })
 
+/** The commit being built: given by CI, else asked of git. */
+function commit(): string {
+  const given = process.env.VITE_BUILD_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA
+  if (given) return given.slice(0, 7)
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim()
+  } catch {
+    return 'unknown'
+  }
+}
+
+const build = { sha: commit(), builtAt: new Date().toISOString() }
+
+// The same facts where they can be read without signing in. Not precached, so it
+// always says what the server is serving.
+const versionFile = (): Plugin => ({
+  name: 'version-file',
+  apply: 'build',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(build) })
+  },
+})
+
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(build) },
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
   plugins: [
     designTokens(),
     composition(),
+    versionFile(),
     react(),
     tailwindcss(),
     VitePWA({
